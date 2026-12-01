@@ -44,7 +44,15 @@ The first launch opens **Setup**, which walks through three optional ways to get
 
 ## Uninstalling
 
-Quit Composer first. The first step is all you need to stop using it; the rest gives the space back and removes every trace.
+Three ways, all doing the same thing:
+
+- **In the app:** Composer → **Uninstall Composer…** shows what will be removed and asks whether to delete the sessions too. It then
+  removes the downloaded models, settings, saved key and log, unregisters the Logic plugin and moves the app to the Trash. (Not
+  shown in a development build run from a checkout.)
+- **From the disk image:** **Uninstall Composer.command** sits next to the app in `Composer.dmg`. Double-click it (it may need
+  right-click → Open the first time), answer the two questions, done. It works even if the app will not open, and `--yes` /
+  `--delete-sessions` skip the questions. The `.pkg` has no room for it: use the app's menu, or the commands below.
+- **By hand**, if neither is at hand. Quit Composer first. The first step is all you need to stop using it; the rest gives the space back and removes every trace.
 
 ```bash
 # 1. the app (also removes the Logic Pro plugin that lives inside it)
