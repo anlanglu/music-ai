@@ -12,9 +12,12 @@ _ant = {}
 
 def _get_llm(key="7B"):
     import claude_llm
+    import remote_llm
 
     if claude_llm.is_claude(key):   # nothing to load: the `claude` tool runs it
         return claude_llm.ClaudeModel(key), claude_llm.ClaudeTok()
+    if remote_llm.is_remote(key):   # nothing to load: a model on another computer runs it
+        return remote_llm.RemoteModel(key), claude_llm.ClaudeTok()
     if key not in _llm:
         from mlx_lm import load
 
@@ -31,11 +34,14 @@ def _get_llm(key="7B"):
 
 
 def _generate(model, tok, prompt, max_tokens, temp=None, top_p=None):
-    """One reply from whichever LLM `_get_llm` returned: local (MLX) or Claude."""
+    """One reply from whichever LLM `_get_llm` returned: local (MLX), Claude, or one hosted on another computer."""
     import claude_llm
+    import remote_llm
 
     if isinstance(model, claude_llm.ClaudeModel):
         return claude_llm.complete_cli(model, prompt)
+    if isinstance(model, remote_llm.RemoteModel):
+        return remote_llm.complete(model, prompt, max_tokens, temp, top_p)
     from mlx_lm import generate
     from mlx_lm.sample_utils import make_sampler
 

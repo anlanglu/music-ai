@@ -898,13 +898,24 @@ struct ContentView: View {
                     Text("Claude Sonnet 5.5 · moderate cost").tag("cc-sonnet-5-5")
                     Text("Claude Opus 5.5 · expensive, uses your limits fastest").tag("cc-opus-5-5")
                 }
+                Section("Hosted on your network (MTPLX, over Tailscale)") {
+                    Text("Qwen 3.5 9B · fast").tag("remote-9b")
+                    Text("Qwen 3.8 27B · good all-round").tag("remote-27b")
+                    Text("Qwen 3.6 35B-A3B").tag("remote-35b")
+                    Text("Inkling 2 Mini").tag("remote-inkling")
+                    Text("Qwen 3.8 Flash-Next 125B · biggest, loads slowly and pushes the others out").tag("remote-flashnext")
+                }
+            }
+            if vm.llm.hasPrefix("remote-") {
+                Text("Runs on the host computer, through the address and key in your OpenCode config (or MTPLX_BASE and MTPLX_KEY). Requests queue behind other users, so the first one can take a while.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if vm.llm.hasPrefix("cc-") {
                 Text("Runs the `claude` tool on this Mac, signed in with your subscription. Sent to Anthropic; counts against your usage limits.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .help("The language model that writes the melody, and the expansions and edits if you choose LLM only. Local models download once and are kept on disk. 14B needs about 8 GB of free memory and Mistral 24B about 10 GB, which is tight on a 16 GB Mac (close other apps first). The Claude entries run through the claude tool on this Mac (your subscription, online).")
+        .help("The language model that writes the melody, and the expansions and edits if you choose LLM only. Local models download once and are kept on disk. 14B needs about 8 GB of free memory and Mistral 24B about 10 GB, which is tight on a 16 GB Mac (close other apps first). The Claude entries run through the claude tool on this Mac (your subscription, online). The hosted entries run on your other computer, over Tailscale.")
     }
 
     private func phrasingControls(_ phrasing: Binding<Int>) -> some View {
