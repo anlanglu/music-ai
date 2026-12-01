@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    runs-on: macos-14   # Apple silicon: mlx needs it
+    runs-on: macos-latest   # Apple silicon: mlx needs it
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -24,7 +24,7 @@ jobs:
         run: python -m pytest tests -q
 
   swift:
-    runs-on: macos-14
+    runs-on: macos-latest
     continue-on-error: true   # not yet seen to pass on a hosted runner
     steps:
       - uses: actions/checkout@v7
