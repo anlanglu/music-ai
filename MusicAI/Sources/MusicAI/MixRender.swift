@@ -23,29 +23,7 @@ enum MixRender {
         var file: AVAudioFile?
 
         if let midi {
-            let desc = AudioComponentDescription(componentType: kAudioUnitType_MusicDevice,
-                                                 componentSubType: kAudioUnitSubType_MIDISynth,
-                                                 componentManufacturer: kAudioUnitManufacturer_Apple,
-                                                 componentFlags: 0, componentFlagsMask: 0)
-            let synth = AVAudioUnitMIDIInstrument(audioComponentDescription: desc)
-            engine.attach(synth)
-            engine.connect(synth, to: engine.mainMixerNode, format: nil)
-            var bankURL = bank as CFURL
-            var status = withUnsafeMutablePointer(to: &bankURL) {
-                AudioUnitSetProperty(synth.audioUnit, AudioUnitPropertyID(kMusicDeviceProperty_SoundBankURL),
-                                     kAudioUnitScope_Global, 0, $0, UInt32(MemoryLayout<CFURL>.size))
-            }
-            guard status == noErr else { throw Failure(message: "The sound bank would not load (\(status)).") }
-            // load every instrument the file uses before it plays (offline, nothing waits for a late load)
-            var on: UInt32 = 1
-            AudioUnitSetProperty(synth.audioUnit, AudioUnitPropertyID(kAUMIDISynthProperty_EnablePreload),
-                                 kAudioUnitScope_Global, 0, &on, UInt32(MemoryLayout<UInt32>.size))
-            for (channel, program) in try programs(in: midi) where channel != 9 {
-                synth.sendProgramChange(program, onChannel: channel)
-            }
-            var off: UInt32 = 0
-            status = AudioUnitSetProperty(synth.audioUnit, AudioUnitPropertyID(kAUMIDISynthProperty_EnablePreload),
-                                          kAudioUnitScope_Global, 0, &off, UInt32(MemoryLayout<UInt32>.size))
+            let synth = try attachSynth(to: engine, midi: midi, bank: bank)
             let seq = AVAudioSequencer(audioEngine: engine)
             try seq.load(from: midi, options: [])
             for track in seq.tracks { track.destinationAudioUnit = synth; seconds = max(seconds, track.lengthInSeconds) }
@@ -93,8 +71,36 @@ enum MixRender {
         return [left, right]
     }
 
+    /// A General MIDI synth on the sound bank, wired into the engine, with every instrument the file uses loaded.
+    static func attachSynth(to engine: AVAudioEngine, midi: URL, bank: URL) throws -> AVAudioUnitMIDIInstrument {
+        let desc = AudioComponentDescription(componentType: kAudioUnitType_MusicDevice,
+                                             componentSubType: kAudioUnitSubType_MIDISynth,
+                                             componentManufacturer: kAudioUnitManufacturer_Apple,
+                                             componentFlags: 0, componentFlagsMask: 0)
+    let synth = AVAudioUnitMIDIInstrument(audioComponentDescription: desc)
+        engine.attach(synth)
+        engine.connect(synth, to: engine.mainMixerNode, format: nil)
+        var bankURL = bank as CFURL
+        var status = withUnsafeMutablePointer(to: &bankURL) {
+            AudioUnitSetProperty(synth.audioUnit, AudioUnitPropertyID(kMusicDeviceProperty_SoundBankURL),
+                                 kAudioUnitScope_Global, 0, $0, UInt32(MemoryLayout<CFURL>.size))
+        }
+        guard status == noErr else { throw Failure(message: "The sound bank would not load (\(status)).") }
+        // load every instrument the file uses before it plays (offline, nothing waits for a late load)
+        var on: UInt32 = 1
+        AudioUnitSetProperty(synth.audioUnit, AudioUnitPropertyID(kAUMIDISynthProperty_EnablePreload),
+                             kAudioUnitScope_Global, 0, &on, UInt32(MemoryLayout<UInt32>.size))
+        for (channel, program) in try programs(in: midi) where channel != 9 {
+            synth.sendProgramChange(program, onChannel: channel)
+        }
+        var off: UInt32 = 0
+        status = AudioUnitSetProperty(synth.audioUnit, AudioUnitPropertyID(kAUMIDISynthProperty_EnablePreload),
+                                      kAudioUnitScope_Global, 0, &off, UInt32(MemoryLayout<UInt32>.size))
+        return synth
+    }
+
     /// (channel, program) of every program change in a standard MIDI file.
-    private static func programs(in url: URL) throws -> [(UInt8, UInt8)] {
+    static func programs(in url: URL) throws -> [(UInt8, UInt8)] {
         let d = [UInt8](try Data(contentsOf: url))
         guard d.count > 14, d[0] == 0x4D, d[1] == 0x54, d[2] == 0x68, d[3] == 0x64 else { throw Failure(message: "Not a MIDI file.") }
         var out: [(UInt8, UInt8)] = []

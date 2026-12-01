@@ -13,5 +13,6 @@ struct MusicAIApp: App {
                     }
                 }
             }
+        Settings { AudioSettingsView() }
     }
 }

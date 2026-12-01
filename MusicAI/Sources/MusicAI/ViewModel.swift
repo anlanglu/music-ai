@@ -419,7 +419,7 @@ final class ViewModel: ObservableObject {
     @Published var playhead: Double = 0
 
     private let backend = Backend()
-    private var player: AVMIDIPlayer?
+    private var player: MidiPlayer?
     private var timer: Timer?
     private nonisolated static let soundBank = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
 
@@ -784,6 +784,7 @@ final class ViewModel: ObservableObject {
         stop()
         do {
             let p = try AVAudioPlayer(contentsOf: url)
+            AudioDevices.shared.route(p)
             vocalPlayer = p
             p.prepareToPlay()
             p.play()
@@ -1419,6 +1420,7 @@ final class ViewModel: ObservableObject {
         if let wav = sungVersion(of: url) {
             do {
                 let p = try AVAudioPlayer(contentsOf: wav)
+                AudioDevices.shared.route(p)
                 p.currentTime = position
                 p.prepareToPlay()
                 p.play()
@@ -1434,7 +1436,7 @@ final class ViewModel: ObservableObject {
             } catch { status = "Couldn't play the sung version (\(error.localizedDescription)); playing the MIDI." }
         }
         do {
-            let p = try AVMIDIPlayer(contentsOf: url, soundBankURL: Self.soundBank)
+            let p = try MidiPlayer(contentsOf: url, soundBankURL: Self.soundBank)
             p.prepareToPlay()
             p.currentPosition = position
             player = p

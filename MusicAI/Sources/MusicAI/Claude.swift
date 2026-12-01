@@ -10,8 +10,10 @@ final class VoiceRecorder: NSObject, ObservableObject {
     @Published var message = ""
     @Published var playing = false
     @Published var take: URL?
-    private var recorder: AVAudioRecorder?
+    private let capture = MicCapture()
+    private var writer: WavWriter?
     private var player: AVAudioPlayer?
+    private var started = Date()
     private var timer: Timer?
 
     func toggle() { recording ? stop() : start() }
@@ -28,9 +30,7 @@ final class VoiceRecorder: NSObject, ObservableObject {
         }
     }
 
-    private func denied() {
-        message = "Composer can't use the microphone. Turn it on for Composer in System Settings, Privacy & Security, Microphone."
-    }
+    private func denied() { message = MicTest.denied }
 
     static func openMicrophoneSettings() {
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { NSWorkspace.shared.open(u) }
@@ -38,41 +38,47 @@ final class VoiceRecorder: NSObject, ObservableObject {
 
     private func begin() {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("composer-voice-\(UUID().uuidString).wav")
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100.0, AVNumberOfChannelsKey: 1,
-                                       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]
         do {
-            let r = try AVAudioRecorder(url: url, settings: settings)
-            r.isMeteringEnabled = true
-            guard r.record() else { message = "The microphone would not start."; return }
-            recorder = r
+            // the first buffer opens the file at the microphone's own rate (every take is mono 16-bit WAV)
+            var w: WavWriter?
+            let lock = NSLock()
+            try capture.start { [weak self] buffer in
+                lock.lock()
+                if w == nil { w = try? WavWriter(url: url, sampleRate: buffer.format.sampleRate); self?.writer = w }
+                w?.write(buffer)
+                lock.unlock()
+                let level = MicCapture.level(buffer)
+                DispatchQueue.main.async { self?.level = level }
+            }
             take = nil
             seconds = 0
             message = ""
             recording = true
+            started = Date()
             timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-                guard let self, let r = self.recorder else { return }
-                r.updateMeters()
-                self.seconds = r.currentTime
-                self.level = max(0, min(1, Double((r.averagePower(forChannel: 0) + 50) / 50)))
-                if r.currentTime >= Self.limit { self.stop() }
+                guard let self else { return }
+                self.seconds = Date().timeIntervalSince(self.started)
+                if self.seconds >= Self.limit { self.stop() }
             }
         } catch { message = "Couldn't record: \(error.localizedDescription)" }
     }
 
     func stop() {
-        guard recording, let r = recorder else { return }
-        r.stop()
+        guard recording else { return }
+        capture.stop()
         timer?.invalidate()
         recording = false
         level = 0
-        take = r.url
-        recorder = nil
-        message = seconds < 8 ? "That is short. 10 to 30 seconds of singing with words works best." : ""
+        take = writer?.url
+        writer = nil
+        message = take == nil ? "Nothing was recorded. Check the microphone in Composer, Settings, Audio." :
+            (seconds < 8 ? "That is short. 10 to 30 seconds of singing with words works best." : "")
     }
 
     func togglePlayback() {
         if playing { stopPlayback(); return }
         guard let url = take, let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        AudioDevices.shared.route(p)
         player = p
         p.play()
         playing = true
@@ -182,6 +188,9 @@ struct AddVoiceSheet: View {
                 Button(mic.recording ? "Stop" : "Record…") { mic.toggle() }
                 .tint(mic.recording ? .red : nil)
                 .help("Sing into the microphone. Composer asks for microphone access the first time.")
+                SettingsLink { Image(systemName: "mic") }
+                    .help("Choose the microphone and speaker, and test the microphone")
+                    .simultaneousGesture(TapGesture().onEnded { mic.finish() })
                 Text(form.recorded ? "Your recording (\(Int(mic.seconds)) s)" : (form.file?.lastPathComponent ?? "No recording chosen"))
                     .foregroundStyle(.secondary).lineLimit(1)
             }
