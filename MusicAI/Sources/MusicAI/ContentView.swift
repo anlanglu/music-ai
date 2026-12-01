@@ -641,6 +641,22 @@ struct ContentView: View {
         .help("The scale built on that home note. Major and minor are the usual two. Dorian, Phrygian, Lydian, Mixolydian and Locrian each change notes to get a different colour (Lydian: bright and dreamy; Dorian: minor but warmer; Mixolydian: major but bluesy; Phrygian: dark, Spanish; Locrian: unstable and tense, rarely used for a whole tune). Auto: a mode named in your prompt, otherwise major or minor to suit the mood.")
     }
 
+    /// The key and mode the motif is written in: set in step 1 (or taken from the progression chosen there), not asked for again.
+    private var keySummary: some View {
+        let mode = Mode.all.first { $0.id == vm.keyMode }?.name.components(separatedBy: " · ").last ?? vm.keyMode
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Key and mode").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Change in step 1") { vm.step = 1 }.buttonStyle(.link).font(.caption)
+            }
+            Text(vm.keyChoice.map { "\($0.name) · \(mode)" } ?? (vm.keyMode == "auto" ? "Auto: from the mood" : "Auto key · \(mode)"))
+                .font(.callout)
+            Text("Set with the chords in step 1. On Auto, the progression you choose there sets the key.")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// The chords the motif follows, chosen in step 1.
     private var chordsSummary: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -763,8 +779,7 @@ struct ContentView: View {
             }
             if vm.instrument.program == lyricsVoiceProgram { singerPicker($vm.singers); LineBarsPicker(vm: vm) }
             timeSigPicker
-            keyPicker
-            modePicker
+            keySummary
             HStack {
                 Text("Tempo"); Spacer()
                 TextField("80", text: $vm.bpmText)
