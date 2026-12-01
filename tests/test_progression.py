@@ -80,3 +80,9 @@ def test_the_app_asks_for_progressions_and_gets_options_back(backend):
     options = [e for e in ev if e["type"] == "progression"]
     assert [o["progression"] for o in options] == ["Dm7 G7 | Cmaj7 | Am7 | D7", "Dm | Bb | F | C"]
     assert all(Path(o["path"]).exists() and o["tempo"] == 80 and o["key"] == [2, "minor"] for o in options)
+
+
+def test_typed_chords_win_over_mood_words_sent_with_them(out_dir, monkeypatch):
+    monkeypatch.setattr(pg, "ask", lambda *a: pytest.fail("the model must not be asked"))
+    out = pg.propose("Mood and style: calm. Am F C G", 4, "4/4", "7B", 3, text="Am F C G", log=lambda s: None)
+    assert [o["progression"] for o in out] == ["Am | F | C | G"]

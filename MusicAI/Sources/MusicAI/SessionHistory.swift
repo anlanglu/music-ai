@@ -15,6 +15,8 @@ extension ViewModel {
 
     private func snapshotJSON(_ s: Snapshot) -> [String: Any] {
         [
+            "progressions": s.progressions.map(progressionJSON),
+            "selectedProgression": s.progressions.first { $0.id == s.selectedProgID }?.index as Any? ?? NSNull(),
             "candidates": s.candidates.map(candidateJSON),
             "selected": s.candidates.first { $0.id == s.selectedID }?.url.path as Any? ?? NSNull(),
             "parts": s.partOptions.map(partJSON),
@@ -79,14 +81,16 @@ extension ViewModel {
                 let sel = h["selected"] as? String
                 return (cs, cs.first { $0.url.path == sel }?.id)
             }
-            let snap = Snapshot(candidates: cands, selectedID: cands.first { $0.url.path == s["selected"] as? String }?.id,
+            let progs = (s["progressions"] as? [[String: Any]] ?? []).compactMap { progression(from: $0) }
+            let snap = Snapshot(progressions: progs, selectedProgID: progs.first { $0.index == s["selectedProgression"] as? Int }?.id,
+                                candidates: cands, selectedID: cands.first { $0.url.path == s["selected"] as? String }?.id,
                                 partOptions: parts, selectedPartID: parts.first { $0.url.path == s["selectedPart"] as? String }?.id,
                                 partHistory: partSteps, expansionHistory: expansion)
             var e = HistoryEntry(title: raw["title"] as? String ?? "Step", detail: raw["detail"] as? String ?? "",
                                  time: Date(timeIntervalSince1970: raw["time"] as? Double ?? 0), snapshot: snap,
                                  panel: raw["panel"] as? [String: Any] ?? [:])
             e.id = id
-            if !(cands.isEmpty && parts.isEmpty) { entries.append(e) }       // a step whose files are all gone is dropped
+            if !(cands.isEmpty && parts.isEmpty && progs.isEmpty) { entries.append(e) }       // a step whose files are all gone is dropped
         }
         history = entries
         guard let last = entries.first(where: { $0.id == ids[data["current"] as? String ?? ""] }) ?? entries.last else {
@@ -102,6 +106,8 @@ extension ViewModel {
     /// Shows the options of a history entry (without the busy checks of `goBack`).
     private func showEntry(_ entry: HistoryEntry) {
         let s = entry.snapshot
+        progressionOptions = s.progressions
+        selectedProgID = s.selectedProgID
         candidates = s.candidates
         selectedID = s.selectedID ?? s.candidates.first?.id
         partOptions = s.partOptions
@@ -116,6 +122,12 @@ extension ViewModel {
     }
 
     // MARK: Discarding
+
+    /// A step with no options left (all discarded) leaves the list.
+    func dropEmptySteps() {
+        history.removeAll { $0.snapshot.candidates.isEmpty && $0.snapshot.partOptions.isEmpty && $0.snapshot.progressions.isEmpty }
+        if let id = currentEntryID, !history.contains(where: { $0.id == id }) { currentEntryID = history.last?.id }
+    }
 
     /// Throws an option away: it disappears from the list and from every step of the history, and its files are deleted.
     func discard(_ c: Candidate) {
@@ -135,8 +147,7 @@ extension ViewModel {
             if e.snapshot.selectedID == c.id { e.snapshot.selectedID = nil }
             return e
         }
-        history.removeAll { $0.snapshot.candidates.isEmpty && $0.snapshot.partOptions.isEmpty }
-        if let id = currentEntryID, !history.contains(where: { $0.id == id }) { currentEntryID = history.last?.id }
+        dropEmptySteps()
         status = "Option \(c.index) discarded and its files deleted."
         saveHistory()
         send(["cmd": "delete_files", "paths": [c.url.path]])
@@ -164,7 +175,7 @@ extension ViewModel {
     func panelState() -> [String: Any] {
         func singers(_ s: Singers) -> [String: Any] { ["lead": s.lead, "extras": Array(s.extras), "harmonize": s.harmonize] }
         return [
-            "step": step, "prompt": prompt, "moods": Array(moods), "bars": bars, "motifProgression": motifProgression,
+            "step": step, "progPrompt": progPrompt, "progBars": progBars, "progCount": progCount, "prompt": prompt, "moods": Array(moods), "bars": bars, "motifProgression": motifProgression,
             "motifModes": motifModes, "instrument": instrument.id, "sig": sig, "bpmText": bpmText,
             "key": keyChoice?.tonic ?? -1, "keyMode": keyMode, "resolveEnding": resolveEnding, "phrasing": phrasing,
             "shape": shapeSlider, "pulse": pulseSlider, "strict": strictSlider, "dynamics": dynamicsSlider, "flavor": flavorSlider,
@@ -191,7 +202,10 @@ extension ViewModel {
             guard let d = p[k] as? [String: Any] else { return nil }
             return Singers(lead: d["lead"] as? String ?? "en", extras: Set(d["extras"] as? [String] ?? []), harmonize: d["harmonize"] as? Bool ?? false)
         }
-        if let v = num("step") { step = Int(v) }
+        if let v = num("step") { step = Int(v) + (p["progBars"] == nil ? 1 : 0) }      // before the Progression step existed, the steps were one lower
+        if let v = text("progPrompt") { progPrompt = v }
+        if let v = num("progBars") { progBars = v }
+        if let v = num("progCount") { progCount = v }
         if let v = text("prompt") { prompt = v }
         if let v = p["moods"] as? [String] { moods = Set(v) }
         if let v = num("bars") { bars = v }

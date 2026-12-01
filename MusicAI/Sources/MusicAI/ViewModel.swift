@@ -56,6 +56,8 @@ struct PartStep {
 
 /// Everything the results area shows, so that a step can be gone back to. The files themselves stay on disk.
 struct Snapshot {
+    var progressions: [ProgOption] = []
+    var selectedProgID: UUID?
     var candidates: [Candidate]
     var selectedID: UUID?
     var partOptions: [PartCandidate]
@@ -140,7 +142,7 @@ extension Instrument {
 
 @MainActor
 final class ViewModel: ObservableObject {
-    /// Which step the wizard in the left column shows (1 motif, 2 extend, 3 edit, 4 accompaniment).
+    /// Which step the wizard in the left column shows (1 progression, 2 motif, 3 extend, 4 edit, 5 parts, 6 enrich).
     @Published var step = 1
     // Stage 1: melody
     @Published var prompt = ""          // anything else to say, beyond the mood chips (optional)
@@ -158,6 +160,23 @@ final class ViewModel: ObservableObject {
     }
     func surpriseMoods() { moods = Set(Self.moodChips.shuffled().prefix(2)) }
     @Published var bars = 4.0
+
+    // Step 1: the chord progression. The mood chips, key, mode, time signature and LLM are shared with the motif step.
+    @Published var progPrompt = ""                 // words about the harmony, or chords typed out
+    @Published var progBars = 4.0
+    @Published var progCount = 3.0
+    @Published var progressionOptions: [ProgOption] = []
+    @Published var selectedProgID: UUID?
+    var selectedProgression: ProgOption? { progressionOptions.first { $0.id == selectedProgID } }
+    /// What the progression is asked for with: the mood chips and the user's own words.
+    var progressionRequest: String {
+        let chosen = Self.moodChips.filter { moods.contains($0) }
+        let extra = progPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = []
+        if !chosen.isEmpty { parts.append("Mood and style: \(chosen.joined(separator: ", ")).") }
+        if !extra.isEmpty { parts.append(extra) }
+        return parts.joined(separator: " ")
+    }
     /// Chords the user types for the motif / the new bars (e.g. "Dm7 G7 | Cmaj7 | Am7 D7"); empty = the app chooses.
     @Published var motifProgression = ""
     @Published var expandProgression = ""
@@ -175,7 +194,7 @@ final class ViewModel: ObservableObject {
     @Published var chordEditing: Int?          // the bar whose chords are being typed in the strip
     @Published var chordEditText = ""
     @Published var instrument = Instrument.all[0] {
-        didSet { expandInstrument = instrument }      // step 2 carries on with the motif's instrument unless told otherwise
+        didSet { expandInstrument = instrument }      // step 3 carries on with the motif's instrument unless told otherwise
     }
     @Published var sig = "4/4"
     static let timeSigs = ["4/4", "3/4", "2/4", "6/8", "5/4", "7/8", "12/8"]
@@ -203,7 +222,7 @@ final class ViewModel: ObservableObject {
         expandTheme = d["theme"] ?? expandTheme
         copySettingsToExpansion()
     }
-    /// Step 2 starts from step 1's settings; after that each step keeps its own.
+    /// Step 3 starts from step 2's settings; after that each step keeps its own.
     private func copySettingsToExpansion() {
         expandShape = shapeSlider; expandDynamics = dynamicsSlider
         expandComplexity = complexity; expandCount = optionCount; expandResolve = resolveEnding
@@ -212,7 +231,7 @@ final class ViewModel: ObservableObject {
     @Published var optionCount = 4.0
     @Published var llm = "7B"
 
-    // Step 2: expanding the chosen melody. It has its own settings, because each expansion can want a different character.
+    // Step 3: expanding the chosen melody. It has its own settings, because each expansion can want a different character.
     @Published var expandBars = 4.0                // bars added at a time
     @Published var expandComplexity = 3.0
     @Published var expandCount = 3.0
@@ -249,13 +268,13 @@ final class ViewModel: ObservableObject {
         let to = repeatTo == 0 ? barCount : min(repeatTo, barCount)
         return (min(max(repeatFrom, 1), max(to, 1)), max(to, 1))
     }
-    /// Step 2 sends step 1's sliders with its own three on top.
+    /// Step 3 sends step 2's sliders with its own three on top.
     var expandSliderValues: [String: Any] {
         sliderValues.merging(["shape": expandShape, "theme": expandTheme, "dynamics": expandDynamics]) { $1 }
     }
     /// Only "answer the motif" needs the language model; every other move is written by the Anticipation model.
     var expandEngine: String { expandMoves.isDisjoint(with: Self.llmOnlyMoves) ? "hybrid" : "llm" }
-    // Step 3: editing the melody, by hand or by asking the LLM to change only the bars that are named
+    // Step 4: editing the melody, by hand or by asking the LLM to change only the bars that are named
     @Published var editing = false                 // the piano roll is the note editor
     @Published var editNotes: [EditNote] = []
     @Published var editSelected: UUID?
@@ -266,14 +285,14 @@ final class ViewModel: ObservableObject {
     private var editLabel: String?                 // set while an edit is running; the history entry it will get
     private var editRequest: (source: URL, instruction: String, bars: [Int])?
     var editDirty: Bool { guard let c = selected else { return false }; return editNotes != Self.editNotes(of: c, part: editPart) }
-    /// Which line step 3 works on: "melody", or "vocal" (the sung line added in step 4).
+    /// Which line step 4 works on: "melody", or "vocal" (the sung line added in step 5).
     @Published var editPart = "melody"
     static let vocalChannel = 1                    // text2music.VOCAL_CHANNEL
     /// The chosen melody has a sung line over it.
     var hasSung: Bool { selected.map { c in c.programs.contains(53) && c.notes.contains { $0.channel == Self.vocalChannel } } ?? false }
     var editPartName: String { editPart == "vocal" && hasSung ? "vocal" : "melody" }
 
-    // Step 4: the singing voice, a sung line over the chosen melody
+    // Step 5: the singing voice, a sung line over the chosen melody
     @Published var singSingers = Singers()
     @Published var singStart = 0.0                 // 0: right after the bars already sung
     @Published var singBars = 4.0
@@ -299,7 +318,7 @@ final class ViewModel: ObservableObject {
     /// The bars the next instrument plays in: from (1 = the start) to (0 = the end).
     @Published var partFrom = 1
     @Published var partTo = 0
-    /// Step 5 is kept in the same history as step 4's parts, so Undo and History treat it like one more part.
+    /// Step 6 is kept in the same history as step 5's parts, so Undo and History treat it like one more part.
     static let enrichLabel = "Enrichment"
     private var pendingEnrich: (before: Candidate, rerolled: Bool)?
     var isEnriched: Bool { partHistory.last?.label == Self.enrichLabel }
@@ -529,6 +548,16 @@ final class ViewModel: ObservableObject {
             }
         case .history(let data, let files):
             restoreHistory(data, files)
+        case .progression(let o):
+            progressionOptions.append(o)
+            status = "Progression \(o.index) ready"
+        case .progressionsDone:
+            busy = false
+            selectedProgID = progressionOptions.count == 1 ? progressionOptions.first?.id : nil
+            if let only = selectedProgression { motifProgression = only.progression }
+            record("Progression", "\(progressionOptions.count) option\(progressionOptions.count == 1 ? "" : "s")")
+            status = progressionOptions.count == 1 ? "Chords ready. Listen, then write the motif to them."
+                                                   : "Listen to the progressions and pick the one you like, then write the motif to it."
         case .melodiesDone:
             busy = false
             if restoringHistory {          // opening a saved session: its history was just put back, no new step
@@ -858,7 +887,8 @@ final class ViewModel: ObservableObject {
     @Published var currentEntryID: UUID?
 
     func snapshot() -> Snapshot {
-        Snapshot(candidates: candidates, selectedID: selectedID, partOptions: partOptions,
+        Snapshot(progressions: progressionOptions, selectedProgID: selectedProgID,
+                 candidates: candidates, selectedID: selectedID, partOptions: partOptions,
                  selectedPartID: selectedPartID, partHistory: partHistory, expansionHistory: expansionHistory)
     }
 
@@ -870,13 +900,15 @@ final class ViewModel: ObservableObject {
     }
 
     /// Choosing an option is not a step of its own, but the step it happened in should remember it.
-    private func refreshCurrentEntry() {
+    func refreshCurrentEntry() {
         guard let id = currentEntryID, let i = history.firstIndex(where: { $0.id == id }) else { return }
         history[i].snapshot = snapshot()
         saveHistory()
     }
 
     private func resetHistory() {
+        progressionOptions = []
+        selectedProgID = nil
         discarded = []
         history = []
         currentEntryID = nil
@@ -889,6 +921,8 @@ final class ViewModel: ObservableObject {
         editing = false
         editSuggestion = nil
         let s = entry.snapshot
+        progressionOptions = s.progressions
+        selectedProgID = s.selectedProgID
         candidates = s.candidates
         selectedID = s.selectedID
         partOptions = s.partOptions
@@ -1044,7 +1078,7 @@ final class ViewModel: ObservableObject {
     }
     var chosenBars: Set<Int> { step == 4 ? singChosen : Set(barsFromText(editBarsText)) }
 
-    /// Step 4: the bars to sing, picked in the roll (one run of neighbouring bars).
+    /// Step 5: the bars to sing, picked in the roll (one run of neighbouring bars).
     @Published var singChosen: Set<Int> = []
     var singRange: (from: Int, to: Int)? { singChosen.isEmpty ? nil : (singChosen.min()!, singChosen.max()!) }
     /// A click adds a bar next to the run, takes one off its end, or starts a new run.
@@ -1099,7 +1133,7 @@ final class ViewModel: ObservableObject {
               "count": Int(editCount), "llm": llm, "complexity": Int(complexity)])
     }
 
-    /// Step 4: write a sung line over the chosen melody, to the next lyric lines, in the bars asked for.
+    /// Step 5: write a sung line over the chosen melody, to the next lyric lines, in the bars asked for.
     func generateSinging() {
         guard canExpand, let c = selected, hasLyrics else { return }
         startEdit(label: singRange.map { "Added singing, bars \($0.from)–\($0.to)" } ?? "Added singing")
@@ -1134,8 +1168,8 @@ final class ViewModel: ObservableObject {
 
     // MARK: Stage 4: accompaniment
 
-    /// Step 5: let the music model add a whole ensemble around the piece so far (the melody, the singing and any parts
-    /// approved in step 4). Pressing it again starts from the piece as it was before the enrichment.
+    /// Step 6: let the music model add a whole ensemble around the piece so far (the melody, the singing and any parts
+    /// approved in step 5). Pressing it again starts from the piece as it was before the enrichment.
     func addAccompaniment() {
         guard ready, !busy, let chosen = selected else { return }
         stop()

@@ -30,7 +30,8 @@ Every piece is a session folder under `output/` holding MIDI files, a `session.j
 | `text2music.py` | the melody pipeline (compose, finish, rank candidates) and the CLI; re-exports the names above for older callers |
 | `plan.py` | the musical plan: phrases, the chord and mode of every bar, cadences, the motif |
 | `harmony.py` | chord names to notes (`Cm#9`, `G7#9`, `C/E`) and progression/mode text |
-| `expand.py`, `edit.py` | step 2 (grow by 2-16 bars) and step 3 (change only the named bars) |
+| `progression.py` | step 1 (chord progressions: the LLM proposes, the code checks every chord and the key, typed chords are used as written) |
+| `expand.py`, `edit.py` | step 3 (grow by 2-16 bars) and step 4 (change only the named bars) |
 | `texture.py`, `playable.py`, `variety.py`, `dynamics.py` | rule-based accompaniment, instrument ranges, variety, loudness |
 | `lyrics.py` | lyrics to a melody (one note per syllable), harmony voices, SoulX-Singer rendering |
 | `notation.py`, `mixer.py` | MIDI to MusicXML to engraved sheet music; the mixer view of a file |

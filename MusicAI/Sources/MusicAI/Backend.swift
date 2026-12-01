@@ -63,11 +63,36 @@ struct SessionInfo: Identifiable {
     var id: URL { path }
 }
 
+/// One chord of a proposed progression: its symbol, its place in the key ("ii7"), its notes, and any notes the key lacks.
+struct ProgChord: Identifiable {
+    let id = UUID()
+    let symbol: String
+    let roman: String
+    let notes: String
+    let outside: [String]
+}
+
+/// One proposed chord progression (step 1): the chords, the key they are in, and a MIDI file of them as block chords.
+struct ProgOption: Identifiable {
+    var id = UUID()
+    let index: Int
+    let url: URL
+    let name: String
+    let why: String
+    let progression: String          // as text: "Dm7 G7 | Cmaj7 | Am7 | D7"
+    let tonic: Int                   // the key's home note, as a pitch class 0-11
+    let keyMode: String
+    let keyLabel: String
+    let bars: [[ProgChord]]
+}
+
 enum BackendEvent {
     case ready([String: Double])
     case log(String)
     case candidate(Candidate)
     case melodiesDone
+    case progression(ProgOption)
+    case progressionsDone
     case history(data: [String: Any], files: [String: [String: Any]])   // a saved session's steps, and the facts about each file
     case done(melody: URL, full: URL?, notes: [Note], programs: [Int], layers: [Layer])
     case partCandidate(PartCandidate)
@@ -208,6 +233,19 @@ final class Backend {
         DispatchQueue.main.async { self.onEvent?(ev) }
     }
 
+    static func progOption(_ j: [String: Any]) -> ProgOption {
+        let key = j["key"] as? [Any] ?? []
+        let bars = (j["bars"] as? [[[String: Any]]] ?? []).map { bar in
+            bar.map { ProgChord(symbol: $0["symbol"] as? String ?? "", roman: $0["roman"] as? String ?? "",
+                                notes: $0["notes"] as? String ?? "", outside: $0["outside"] as? [String] ?? []) }
+        }
+        return ProgOption(index: j["index"] as? Int ?? 1, url: URL(fileURLWithPath: j["path"] as? String ?? ""),
+                          name: j["name"] as? String ?? "", why: j["why"] as? String ?? "",
+                          progression: j["progression"] as? String ?? "", tonic: (key.first as? NSNumber)?.intValue ?? 0,
+                          keyMode: key.count > 1 ? key[1] as? String ?? "major" : "major", keyLabel: j["key_label"] as? String ?? "",
+                          bars: bars)
+    }
+
     static func layers(_ raw: Any?) -> [Layer] {
         (raw as? [[String: Any]] ?? []).map {
             Layer(program: $0["program"] as? Int ?? 0, from: $0["from_bar"] as? Int ?? 1, to: $0["to_bar"] as? Int ?? 1)
@@ -246,6 +284,8 @@ final class Backend {
         case "log": return .log(obj["text"] as? String ?? "")
         case "error": return .error(obj["text"] as? String ?? "Unknown error")
         case "melodies_done": return .melodiesDone
+        case "progressions_done": return .progressionsDone
+        case "progression": return .progression(Backend.progOption(obj))
         case "history": return .history(data: obj["data"] as? [String: Any] ?? [:], files: obj["files"] as? [String: [String: Any]] ?? [:])
         case "parts_done": return .partsDone
         case "edit_suggestion":

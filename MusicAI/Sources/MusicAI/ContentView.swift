@@ -252,8 +252,8 @@ struct ContentView: View {
 
     // MARK: Left column
 
-    private static let stepTitles = ["Motif", "Extend melody", "Edit melody", "Add accompaniment", "Enrich"]
-    private static let stepShort = ["Motif", "Extend", "Edit", "Parts", "Enrich"]
+    private static let stepTitles = ["Chord progression", "Motif", "Extend melody", "Edit melody", "Add accompaniment", "Enrich"]
+    private static let stepShort = ["Chords", "Motif", "Extend", "Edit", "Parts", "Enrich"]
 
     /// The left column is a wizard: one step at a time, with Back and Next underneath.
     private var controls: some View {
@@ -263,10 +263,11 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     stageHeader("\(vm.step)", Self.stepTitles[vm.step - 1])
                     switch vm.step {
-                    case 1: melodyControls
-                    case 2: expandControls
-                    case 3: editControls
-                    case 4: accompControls
+                    case 1: progressionControls
+                    case 2: melodyControls
+                    case 3: expandControls
+                    case 4: editControls
+                    case 5: accompControls
                     default: enrichControls
                     }
                 }
@@ -286,7 +287,7 @@ struct ContentView: View {
                         HStack(spacing: 4) { Text("Next: \(Self.stepTitles[vm.step])"); Image(systemName: "chevron.right") }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(vm.selected == nil || vm.busy)
+                    .disabled(vm.busy || (vm.step >= 2 && vm.selected == nil))
                     .help(nextBlocked ?? "Go on to: \(Self.stepTitles[vm.step])")
                 }
             }
@@ -296,19 +297,19 @@ struct ContentView: View {
     /// Why Next is greyed out, or nil when it is available.
     private var nextBlocked: String? {
         if vm.busy { return "Wait for the current step to finish." }
-        if vm.selected != nil { return nil }
-        let first = vm.step == 1
+        if vm.selected != nil || vm.step == 1 { return nil }
+        let first = vm.step == 2
         if vm.candidates.isEmpty {
             return first ? "Generate a motif first, then click the one you want to keep." : "Go back and generate a motif first."
         }
         return "Click one of the options on the right to pick your motif (the highlighted one is kept)." 
     }
 
-    /// The four steps as a row of numbered dots. A step can be visited once there is a melody to work on.
+    /// The steps as a row of numbered dots. The first two (chords, motif) can always be visited; the rest once there is a melody.
     private var stepper: some View {
         HStack(spacing: 4) {
             ForEach(1...Self.stepTitles.count, id: \.self) { n in
-                let here = n == vm.step, open = n == 1 || vm.selected != nil
+                let here = n == vm.step, open = n <= 2 || vm.selected != nil
                 Button { vm.step = n } label: {
                     VStack(spacing: 3) {
                         Text("\(n)").font(.caption.bold()).foregroundStyle(here ? .white : .secondary)
@@ -408,11 +409,11 @@ struct ContentView: View {
         }
     }
 
-    /// Step 4: the singing voice, a sung line over the melody. A few bars at a time; the notes can be changed in step 3.
+    /// Step 5: the singing voice, a sung line over the melody. A few bars at a time; the notes can be changed in step 4.
     private var singingControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Singing voice").font(.headline)
-            Text("A sung line over the melody, written to your lyrics (Lyrics button), a few bars at a time. It does not change the melody. Change its notes in step 3 (choose Singing), or lengthen the melody in step 2 and sing the new bars here.")
+            Text("A sung line over the melody, written to your lyrics (Lyrics button), a few bars at a time. It does not change the melody. Change its notes in step 4 (choose Singing), or lengthen the melody in step 3 and sing the new bars here.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             singerPicker($vm.singSingers)
             if let r = vm.singRange {
@@ -458,7 +459,7 @@ struct ContentView: View {
     /// Step 5 (optional): the music model adds a whole ensemble on top of whatever steps 1 to 4 made.
     private var enrichControls: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Optional. Let the music model add a whole ensemble around the piece so far, including any parts you approved in step 4. Press again to re-roll it from the piece as it was before.")
+            Text("Optional. Let the music model add a whole ensemble around the piece so far, including any parts you approved in step 5. Press again to re-roll it from the piece as it was before.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             accompSettings
             autoControls
@@ -601,46 +602,169 @@ struct ContentView: View {
 
     // MARK: The settings both melody steps share
     //
-    // Step 1 (write a melody) and step 2 (expand it) show the same controls in the same order; each step only hides
-    // what does not apply to it: step 1 also asks for the instrument, time signature, key and tempo, and step 2 asks
-    // which engine continues the melody. Each step keeps its own values, and step 2 starts from step 1's.
+    // Step 2 (write a melody) and step 3 (expand it) show the same controls in the same order; each step only hides
+    // what does not apply to it: step 2 also asks for the instrument, time signature, key and tempo, and step 3 asks
+    // which engine continues the melody. Each step keeps its own values, and step 3 starts from step 2's.
+
+    private var moodPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Mood and style (up to three)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Surprise me", action: vm.surpriseMoods).buttonStyle(.link).font(.caption)
+                Button("Clear") { vm.moods = [] }.buttonStyle(.link).font(.caption).disabled(vm.moods.isEmpty)
+            }
+            ChipPicker(items: ViewModel.moodChips, selection: $vm.moods, limit: 3)
+                .help("Pick the feeling you want. Sad, dark, mysterious, dramatic and epic lean towards a minor key; the others towards major, unless you set the mode yourself.")
+        }
+    }
+
+    private var timeSigPicker: some View {
+        Picker("Time signature", selection: $vm.sig) {
+            ForEach(ViewModel.timeSigs, id: \.self) { Text($0).tag($0) }
+        }
+    }
+
+    private var keyPicker: some View {
+        Picker("Key", selection: $vm.keyChoice) {
+            Text("Auto (from prompt)").tag(KeyChoice?.none)
+            Divider()
+            ForEach(KeyChoice.all) { Text($0.name).tag(Optional($0)) }
+        }
+        .help("The home note. Every melody note stays in the key's scale, and the chords are proposed in it. Auto: a key named in your prompt (such as 'in D minor'), otherwise the language model picks one that suits it.")
+    }
+
+    private var modePicker: some View {
+        Picker("Mode", selection: $vm.keyMode) {
+            ForEach(Mode.all, id: \.id) { Text($0.name).tag($0.id) }
+        }
+        .help("The scale built on that home note. Major and minor are the usual two. Dorian, Phrygian, Lydian, Mixolydian and Locrian each change notes to get a different colour (Lydian: bright and dreamy; Dorian: minor but warmer; Mixolydian: major but bluesy; Phrygian: dark, Spanish; Locrian: unstable and tense, rarely used for a whole tune). Auto: a mode named in your prompt, otherwise major or minor to suit the mood.")
+    }
+
+    /// The chords the motif follows, chosen in step 1.
+    private var chordsSummary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Chords").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(vm.motifProgression.isEmpty ? "Choose in step 1" : "Change in step 1") { vm.step = 1 }
+                    .buttonStyle(.link).font(.caption)
+            }
+            Text(vm.motifProgression.isEmpty ? "None chosen: the app picks chords that fit the key." : vm.motifProgression)
+                .font(vm.motifProgression.isEmpty ? .callout : .system(.callout, design: .monospaced))
+                .foregroundStyle(vm.motifProgression.isEmpty ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Step 1: the chord progression
+
+    private var progressionControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Start with the harmony. Say what the piece should feel like, or type chords you already have. The motif in step 2 is written to the progression you choose. You can skip this step: the app will pick chords that fit the key.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            moodPicker
+            describeBox("Describe it, or type chords (optional)", text: $vm.progPrompt, height: 54,
+                        example: "e.g. warm, a little jazzy, a turnaround at the end — or type: Dm7 G7 | Cmaj7 | Am7 D7")
+            timeSigPicker
+            keyPicker
+            modePicker
+            barsRow("Bars", $vm.progBars, help: "How many bars the progression has. A motif of up to four bars follows the first ones; extending the melody carries the progression on.")
+            optionsRow($vm.progCount)
+            advancedBox { llmPicker }
+            Button(action: vm.generateProgressions) {
+                HStack {
+                    if vm.busy && vm.progressionOptions.isEmpty { ProgressView().controlSize(.small) }
+                    Text(vm.progressionOptions.isEmpty ? "Propose progressions" : "Propose again").frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .tint(vm.progressionOptions.isEmpty ? .accentColor : .gray)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!vm.ready || vm.busy)
+            .help("Typed chords are used as you wrote them. Words go to the language model, which proposes progressions in the key and mode you set (or picks them to suit the mood).")
+            Divider()
+            progressionBox($vm.motifProgression, modes: $vm.motifModes, title: "Chords the motif will follow (optional)")
+        }
+    }
+
+    private var progressionResults: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if vm.progressionOptions.isEmpty {
+                RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.09)).frame(maxWidth: .infinity, minHeight: 220)
+                    .overlay(Text("Chord progressions will appear here").foregroundStyle(.secondary))
+            } else {
+                Text(vm.selectedProgression == nil ? "Listen, then choose a progression"
+                                                   : "Selected — go on to the motif (Next), or pick another")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(spacing: 10) { ForEach(vm.progressionOptions) { progressionCard($0) } }.padding(2)
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func progressionCard(_ o: ProgOption) -> some View {
+        let isSelected = vm.selectedProgID == o.id
+        let isPlaying = vm.playingURL == o.url
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("\(o.index) · \(o.name)").font(.subheadline.bold()).lineLimit(1)
+                Spacer()
+                Text(o.keyLabel).font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], spacing: 6) {
+                ForEach(Array(o.bars.enumerated()), id: \.offset) { _, bar in
+                    HStack(spacing: 8) {
+                        ForEach(bar) { c in
+                            VStack(spacing: 0) {
+                                Text(c.symbol).font(.headline)
+                                Text(c.roman).font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .help(c.outside.isEmpty ? c.notes : "\(c.notes) — not in the key: \(c.outside.joined(separator: " "))")
+                        }
+                    }
+                    .padding(.vertical, 6).frame(maxWidth: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.gray.opacity(0.12)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(bar.contains { !$0.outside.isEmpty } ? Color.orange : .clear, lineWidth: 1))
+                }
+            }
+            if !o.why.isEmpty {
+                Text(o.why).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button(isPlaying ? "Stop" : "Play") { isPlaying ? vm.stop() : vm.play(o.url, from: 0) }.controlSize(.small)
+                Button("Discard") { vm.discardProgression(o) }.controlSize(.small).disabled(vm.busy)
+                    .help("Delete this progression. It disappears from the list and from History, and its file is deleted from the session folder.")
+                Spacer()
+                if isSelected { Label("Selected", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.tint) }
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: isSelected ? 2 : 1))
+        .contentShape(Rectangle())
+        .onTapGesture { vm.selectProgression(o) }
+    }
 
     private var melodyControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Start small: a motif of one to four bars is the musical idea the rest of the piece grows from. Extend it in step 2.")
+            Text("Start small: a motif of one to four bars is the musical idea the rest of the piece grows from. Extend it in step 3.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Mood and style (up to three)").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Surprise me", action: vm.surpriseMoods).buttonStyle(.link).font(.caption)
-                    Button("Clear") { vm.moods = [] }.buttonStyle(.link).font(.caption).disabled(vm.moods.isEmpty)
-                }
-                ChipPicker(items: ViewModel.moodChips, selection: $vm.moods, limit: 3)
-                    .help("Pick the feeling you want. Sad, dark, mysterious, dramatic and epic lean towards a minor key; the others towards major, unless you set the mode yourself.")
-            }
+            moodPicker
             describeBox("Anything else? (optional)", text: $vm.prompt, height: 54,
                         example: "e.g. like a music box, rising slowly then settling")
-            progressionBox($vm.motifProgression, modes: $vm.motifModes)
+            chordsSummary
             barsRow("Bars", $vm.bars, range: 1...4, help: "How long the motif is, in bars (measures), at most 4. At 4/4 and 80 bpm, 4 bars last about 12 seconds.")
 
             Picker("Instrument", selection: $vm.instrument) {
                 ForEach(Instrument.all) { Text($0.name).tag($0) }
             }
             if vm.instrument.program == lyricsVoiceProgram { singerPicker($vm.singers); LineBarsPicker(vm: vm) }
-            Picker("Time signature", selection: $vm.sig) {
-                ForEach(ViewModel.timeSigs, id: \.self) { Text($0).tag($0) }
-            }
-            Picker("Key", selection: $vm.keyChoice) {
-                Text("Auto (from prompt)").tag(KeyChoice?.none)
-                Divider()
-                ForEach(KeyChoice.all) { Text($0.name).tag(Optional($0)) }
-            }
-            .help("The home note. Every melody note stays in the key's scale. Auto: a key named in your prompt (such as 'in D minor'), otherwise the language model picks one that suits it.")
-            Picker("Mode", selection: $vm.keyMode) {
-                ForEach(Mode.all, id: \.id) { Text($0.name).tag($0.id) }
-            }
-            .help("The scale built on that home note. Major and minor are the usual two. Dorian, Phrygian, Lydian, Mixolydian and Locrian each change notes to get a different colour (Lydian: bright and dreamy; Dorian: minor but warmer; Mixolydian: major but bluesy; Phrygian: dark, Spanish; Locrian: unstable and tense, rarely used for a whole tune). Auto: a mode named in your prompt, otherwise major or minor to suit the mood.")
+            timeSigPicker
+            keyPicker
+            modePicker
             HStack {
                 Text("Tempo"); Spacer()
                 TextField("80", text: $vm.bpmText)
@@ -694,11 +818,11 @@ struct ContentView: View {
         }
     }
 
-    /// Step 2: add bars to the chosen melody. The same controls as step 1, with its own values.
+    /// Step 3: add bars to the chosen melody. The same controls as step 2, with its own values.
     /// Chords to write the melody to, typed as a progression. Empty: the app picks chords that fit the key.
-    private func progressionBox(_ text: Binding<String>, modes: Binding<String>) -> some View {
+    private func progressionBox(_ text: Binding<String>, modes: Binding<String>, title: String = "Chords (optional)") -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Chords (optional)").font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.caption).foregroundStyle(.secondary)
             TextField("e.g. Dm7 G7 | Cmaj7 | Am7 D7", text: text).textFieldStyle(.roundedBorder)
                 .help("Bars are separated by |; two chords in a bar change at the half bar. A short progression repeats to fill the bars. Leave it empty and the app picks chords in the key. Under the piano roll, each bar's chord can be changed afterwards.")
             Text("Bars separated by |, two chords in a bar for a half-bar change. Orange bars have notes the mode doesn't have.")
@@ -732,7 +856,7 @@ struct ContentView: View {
             }
             .help("The instrument these new bars are written for. Pick another one and the melody is passed to it from here on; with the Voice instrument the bars are written to the next lyric lines.")
             if vm.expandInstrument.chords {
-                Text("These bars are chords in the melody's harmony, with no melody line, ready for a voice to be sung to them (step 4). The options are the same chords in different patterns; the moves and sliders below do not apply.")
+                Text("These bars are chords in the melody's harmony, with no melody line, ready for a voice to be sung to them (step 5). The options are the same chords in different patterns; the moves and sliders below do not apply.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if vm.expandInstrument.program == lyricsVoiceProgram {
@@ -773,10 +897,10 @@ struct ContentView: View {
             if vm.selected == nil {
                 Text("Pick one of the options first.").font(.caption).foregroundStyle(.secondary)
             } else if !vm.partOptions.isEmpty {
-                Text("Approve or discard the instrument options first (step 4).")
+                Text("Approve or discard the instrument options first (step 5).")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if !(vm.selected?.layers.isEmpty ?? true) {
-                Text("The accompaniment stays as it is, in the bars it was written for; the new bars start without it (step 4 adds it).")
+                Text("The accompaniment stays as it is, in the bars it was written for; the new bars start without it (step 5 adds it).")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1014,6 +1138,26 @@ struct ContentView: View {
 
     private var results: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if vm.step == 1 { progressionResults } else { melodyResults }
+
+            HStack(alignment: .firstTextBaseline) {
+                Text(vm.status).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                Spacer()
+                if vm.stalled || vm.backendDown {
+                    Button("Restart backend", action: vm.restartBackend)
+                }
+            }
+            ScrollView {
+                Text(vm.log).font(.system(.caption, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }
+            .frame(minHeight: 60)
+            .padding(8).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var melodyResults: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Picker("View", selection: $vm.viewMode) {
                 Text("Piano roll").tag(ViewMode.roll)
                 Text("Sheet music").tag(ViewMode.sheet)
@@ -1047,19 +1191,6 @@ struct ContentView: View {
                 optionGrid
             }
 
-            HStack(alignment: .firstTextBaseline) {
-                Text(vm.status).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                Spacer()
-                if vm.stalled || vm.backendDown {
-                    Button("Restart backend", action: vm.restartBackend)
-                }
-            }
-            ScrollView {
-                Text(vm.log).font(.system(.caption, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-            }
-            .frame(minHeight: 60)
-            .padding(8).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -1094,7 +1225,7 @@ struct ContentView: View {
                               toggle: vm.canEdit ? { vm.clickBar($0) } : nil,
                               playFrom: vm.playFromBar > 0 && vm.barsShown ? vm.playStartSeconds : nil,
                               setPlayFrom: vm.barsShown ? { vm.setPlayFrom($0) } : nil)
-                        .help((vm.canEdit ? "Click a bar to choose it for the LLM edit (step 3). Chosen bars are shaded. " : "") + (vm.barsShown ? "Click a bar number along the top to start playing from that bar (click it again to clear)." : ""))
+                        .help((vm.canEdit ? "Click a bar to choose it for the LLM edit (step 4). Chosen bars are shaded. " : "") + (vm.barsShown ? "Click a bar number along the top to start playing from that bar (click it again to clear)." : ""))
                     if vm.barsShown, vm.chordsFor == vm.displayURL, !vm.chordBars.isEmpty {
                         ChordStrip(bars: vm.chordBars, key: vm.chordKey, duration: vm.displayDuration,
                                    secondsPerBar: vm.secondsPerBar, edit: { vm.setChord(bar: $0, text: $1) }, vm: vm)

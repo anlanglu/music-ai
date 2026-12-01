@@ -114,15 +114,16 @@ def option_for(index, name, why, bars, key, sig):
                        "remark": harmony.parse(s).remark} for s in b] for b in bars], "sig": sig}
 
 
-def propose(prompt, bars, sig, llm, count, key=None, mode=None, bpm=80, log=print, on_option=None):
+def propose(prompt, bars, sig, llm, count, key=None, mode=None, bpm=80, log=print, on_option=None, text=None):
     """Progression options for a request: the text itself when it is a progression, else what the model proposes.
+    `text` is what the user typed on its own (the mood chips are only in `prompt`); chords are looked for in it.
     `key` is (tonic, mode) when the user fixed it; `mode` alone fixes the mode and leaves the model the tonic.
     Each option is written to the session as block chords, and `on_option(info)` is told with {"path", ...}."""
     import sessions
     folder = sessions.ensure_session(prompt)
     stamp = time.strftime("%H%M%S")
     found = []        # (name, why, bars, key)
-    typed = literal(prompt)
+    typed = literal(prompt if text is None else text)
     if typed:
         shaped = fit_to(typed, bars) if len(typed) < bars else typed
         found.append(("Your progression", "As you wrote it.", shaped, key or infer_key(shaped)))

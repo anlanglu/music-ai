@@ -133,7 +133,7 @@ struct LyricsSheet: View {
             }
             .frame(minHeight: 40, maxHeight: 130)
             Divider()
-            Text("Singing (demo): a local voice model (SoulX-Singer) sings the lyric lines of the melody chosen on the right: the singing added in step 4, or a melody for the Voice instrument, each in the singers chosen for it. Parts of the melody for other instruments, and any accompaniment you added (steps 4–5), are mixed in. About 15 seconds a line.")
+            Text("Singing (demo): a local voice model (SoulX-Singer) sings the lyric lines of the melody chosen on the right: the singing added in step 5, or a melody for the Voice instrument, each in the singers chosen for it. Parts of the melody for other instruments, and any accompaniment you added (steps 5–6), are mixed in. About 15 seconds a line.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Check lyrics") { vm.checkLyrics() }
