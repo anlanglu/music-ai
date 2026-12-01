@@ -65,6 +65,20 @@ def fake_line_melody(parsed, sig, key, llm, level, mood, before, log, chords=Non
 
 lyrics.line_melody = fake_line_melody
 
+import progression  # noqa: E402
+
+
+def fake_ask(llm, msgs, max_tokens):
+    """The harmony model's reply: a JSON object with options, one of them unreadable and one a repeat, as small models do."""
+    return ('Here you go:\n```json\n{"reading": "a calm, hopeful mood", "key": "D minor", "options": ['
+            '{"name": "Rise and settle", "progression": "Dm7 G7 | Cmaj7 | Am7 | D7", "why": "a ii-V-I turnaround"},'
+            '{"name": "Broken", "progression": "Xx9 | Dm", "why": "not a chord"},'
+            '{"name": "Plain", "progression": "Dm | Bb | F | C", "why": "four simple chords"},'
+            '{"name": "Again", "progression": "Dm | Bb | F | C", "why": "a repeat"}]}\n```')
+
+
+progression.ask = fake_ask
+
 import backend  # noqa: E402
 
 if __name__ == "__main__":

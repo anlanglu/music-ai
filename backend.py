@@ -1,6 +1,7 @@
 """JSON-lines backend for the Swift app. Reads one JSON request per stdin line, writes events to stdout.
 
 Requests (one JSON object per line, "cmd" selects the stage):
+  {"cmd":"progressions", prompt (a mood and style in words, or the chords themselves), bars (1..16), sig, bpm, key:[tonic, mode|"auto"], mode, llm, count}  ->  progression{index,path,name,why,progression,key,key_label,tempo,bars:[[{symbol,roman,notes,outside,remark}]]} per option, then progressions_done   (step 1: chords proposed for a mood, key and mode, or the ones typed; each option is a MIDI file of block chords to listen to)
   {"cmd":"melodies", prompt, sliders {shape,pulse,harmony,endings,theme,flavor,strict,dynamics: each 0..10; missing ones take plan.SLIDER_DEFAULTS}, bars, program, sig, bpm, resolve, key:[tonic, mode|"auto"], mode:"auto"|"major"|"minor"|"dorian"|"phrygian"|"lydian"|"mixolydian"|"locrian", complexity, llm, count}
   {"cmd":"expand", "source_midi":..., bars (2..16), engine ("hybrid"|"llm"), count, size, llm, complexity, sliders, direction, resolve, phrasing}
   {"cmd":"expand", ..., "chords": true, "program"}   (the new bars are chords for that instrument, in the plan's harmony, one pattern per option; the melody line is silent in them, ready to be sung to)
@@ -95,6 +96,11 @@ def part_event(info):
          label=info.get("label", ""),
          channel=progs.get(info["program"], -1), added=info["added"], programs=list(progs), notes=notes_of(info["path"]),
          layers=layers_of(info["path"]))
+
+
+def progression_event(info):
+    send(type="progression", index=info["index"], path=str(info["path"]), name=info["name"], why=info["why"],
+         progression=info["progression"], key=info["key"], key_label=info["key_label"], tempo=info["tempo"], bars=info["bars"])
 
 
 def candidate_event(info):
@@ -260,6 +266,13 @@ def handle(r):
         open_session(r["path"])
         announce()
         restore(r["path"])
+    elif cmd == "progressions":
+        begin(r.get("prompt", ""))
+        import progression
+        progression.propose(r.get("prompt", ""), max(1, min(int(r.get("bars", 4)), 16)), r.get("sig", "4/4"), r.get("llm", "7B"),
+                            max(1, min(int(r.get("count", 3)), 6)), key=chosen_key(r), mode=chosen_mode(r),
+                            bpm=max(40, min(int(r.get("bpm", 80)), 220)), log=log, on_option=progression_event)
+        send(type="progressions_done")
     elif cmd == "melodies":
         if current_session() is None and r.get("session_name"):
             new_session(r["session_name"])
