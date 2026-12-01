@@ -58,3 +58,11 @@ def test_approved_pieces_are_numbered_and_restore_sends_them_in_the_history(out_
     assert history, "a saved session with approved pieces must send them in its history"
     entries = history[0]["data"]["entries"]
     assert entries[-1]["snapshot"]["candidates"][0]["path"].endswith(second.name) and entries[-1]["id"] == history[0]["data"]["current"]
+
+
+def test_a_first_session_creates_the_folders_above_it(tmp_path, monkeypatch):
+    """A new user's output folder (~/Music/Composer) may not exist, and neither may ~/Music."""
+    import sessions
+    monkeypatch.setattr(sessions, "OUT_DIR", tmp_path / "Music" / "Composer")
+    monkeypatch.setattr(sessions, "_session", None)
+    assert sessions.new_session("first").is_dir()

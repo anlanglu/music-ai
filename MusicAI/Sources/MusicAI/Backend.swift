@@ -93,6 +93,9 @@ enum BackendEvent {
     case candidate(Candidate)
     case melodiesDone
     case progression(ProgOption)
+    case setupStatus(data: [String: Any], freeGB: Double)
+    case setupResult(item: String, ok: Bool, message: String, models: [String])
+    case setupProgress(item: String, done: Double, total: Double)
     case progressionsDone(scope: String)
     case history(data: [String: Any], files: [String: [String: Any]])   // a saved session's steps, and the facts about each file
     case done(melody: URL, full: URL?, notes: [Note], programs: [Int], layers: [Layer])
@@ -127,7 +130,43 @@ struct ChordCell: Identifiable {
 /// Owns the long-lived Python process (so the models stay loaded between generations)
 /// and speaks JSON lines with it.
 final class Backend {
-    static let projectRoot = URL(fileURLWithPath: ProcessInfo.processInfo.environment["MUSIC_AI_ROOT"] ?? "/Users/Shared/music-ai")
+    /// The backend folder inside the app (Composer.app/Contents/Resources/backend) when this is a self-contained build.
+    static let bundledBackend: URL? = {
+        guard let dir = Bundle.main.resourceURL?.appendingPathComponent("backend"),
+              FileManager.default.fileExists(atPath: dir.appendingPathComponent("backend.py").path) else { return nil }
+        return dir
+    }()
+    /// MUSIC_AI_ROOT (a development checkout) wins; else the backend inside the app; else the usual development folder.
+    static let isBundled = ProcessInfo.processInfo.environment["MUSIC_AI_ROOT"] == nil && bundledBackend != nil
+    static let projectRoot = URL(fileURLWithPath: ProcessInfo.processInfo.environment["MUSIC_AI_ROOT"] ?? bundledBackend?.path ?? "/Users/Shared/music-ai")
+    /// Where a self-contained build keeps what belongs to the user: sessions, added voices and downloaded singing models.
+    static let userFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music/Composer", isDirectory: true)
+    static let supportFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Composer", isDirectory: true)
+
+    /// The Python to run: the one inside the app, or the development checkout's own environment.
+    static var pythonURL: URL {
+        isBundled ? Bundle.main.resourceURL!.appendingPathComponent("python/bin/python3.11")
+                  : projectRoot.appendingPathComponent(".venv/bin/python")
+    }
+
+    /// The environment the backend starts with: ours, plus where a self-contained build keeps things, plus the user's settings.
+    static func environment(extra: [String: String] = [:]) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        if isBundled {
+            env["MUSIC_AI_OUT"] = userFolder.path
+            env["MUSIC_AI_VOICES"] = supportFolder.appendingPathComponent("voices").path
+            env["MUSIC_AI_MODELS"] = supportFolder.appendingPathComponent("models").path
+            if env["HF_HUB_CACHE"] == nil { env["HF_HUB_CACHE"] = supportFolder.appendingPathComponent("huggingface").path }   // downloaded models
+            env["PYTHONDONTWRITEBYTECODE"] = "1"       // the app is signed: nothing may be written into it
+            env["PYTHONNOUSERSITE"] = "1"
+            env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "")
+        }
+        return env.merging(extra) { $1 }
+    }
+
+    /// Settings to hand the backend at launch (the hosted-model address and key); set by the app before it starts.
+    static var extraEnvironment: () -> [String: String] = { [:] }
 
     private var process = Process()
     private var stdin = Pipe()
@@ -154,9 +193,10 @@ final class Backend {
         self.process = process; self.stdin = stdin; self.stdout = stdout; self.stderr = stderr
         buffer = Data()
         lock.lock(); stderrTail = ""; lock.unlock()
-        process.executableURL = root.appendingPathComponent(".venv/bin/python")
+        process.executableURL = Backend.pythonURL
         process.arguments = ["-u", "backend.py"]
         process.currentDirectoryURL = root
+        process.environment = Backend.environment(extra: Backend.extraEnvironment())
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr
@@ -285,6 +325,13 @@ final class Backend {
         case "log": return .log(obj["text"] as? String ?? "")
         case "error": return .error(obj["text"] as? String ?? "Unknown error")
         case "melodies_done": return .melodiesDone
+        case "setup_status": return .setupStatus(data: obj["data"] as? [String: Any] ?? [:], freeGB: (obj["free_gb"] as? NSNumber)?.doubleValue ?? 0)
+        case "setup_result":
+            return .setupResult(item: obj["item"] as? String ?? "", ok: obj["ok"] as? Bool ?? false, message: obj["message"] as? String ?? "",
+                                models: obj["models"] as? [String] ?? [])
+        case "setup_progress":
+            return .setupProgress(item: obj["item"] as? String ?? "", done: (obj["done"] as? NSNumber)?.doubleValue ?? 0,
+                                  total: (obj["total"] as? NSNumber)?.doubleValue ?? 0)
         case "progressions_done": return .progressionsDone(scope: obj["scope"] as? String ?? "motif")
         case "progression": return .progression(Backend.progOption(obj))
         case "history": return .history(data: obj["data"] as? [String: Any] ?? [:], files: obj["files"] as? [String: [String: Any]] ?? [:])

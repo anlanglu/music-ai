@@ -214,6 +214,7 @@ struct ContentView: View {
         .frame(minWidth: showHistory ? 1120 : 900, minHeight: 640)
         .onAppear { vm.start() }
         .sheet(isPresented: $vm.showLyrics) { LyricsSheet(vm: vm) }
+        .sheet(isPresented: $vm.showSetup) { SetupSheet(vm: vm) }
         .sheet(isPresented: $vm.showAddVoice) { AddVoiceSheet(vm: vm) }
         .onChange(of: vm.displayURL) { _, _ in vm.loadMix(); vm.loadChords() }
         .onChange(of: vm.ready) { _, _ in vm.loadMix(); vm.loadChords() }
@@ -229,6 +230,9 @@ struct ContentView: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { vm.renameSession() }
                 .help("Press Return to rename. The session's folder is renamed to match.")
+            Button { vm.openSetup() } label: { Label("Setup", systemImage: "gearshape") }
+                .help("Set up the models Composer writes melodies with: on this Mac, hosted on another computer, or Claude")
+                .disabled(!vm.ready)
             Button { vm.showLyrics = true } label: { Label("Lyrics", systemImage: "music.mic") }
                 .help("Keep your lyrics here; choose the Voice instrument to write the melody to them")
             Toggle(isOn: $showHistory) { Label("History", systemImage: "clock.arrow.circlepath") }

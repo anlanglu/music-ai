@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/MusicAI"
-APP="../Composer.app"
+APP="${APP_OUT:-../Composer.app}"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Composer"
@@ -36,5 +36,5 @@ swiftc -O -parse-as-library -module-name ComposerAU -application-extension Plugi
 cp Plugin/Info.plist "$AU/Contents/Info.plist"
 codesign --force --sign - --entitlements Plugin/ComposerAU.entitlements "$AU"
 codesign --force --sign - "$APP"
-pluginkit -a "$AU" 2>/dev/null || true
-echo "Built: $(cd .. && pwd)/Composer.app"
+[ -z "$APP_OUT" ] && pluginkit -a "$AU" 2>/dev/null || true
+echo "Built: $APP"

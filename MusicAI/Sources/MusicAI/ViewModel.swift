@@ -187,6 +187,19 @@ final class ViewModel: ObservableObject {
     @Published var progCount = 3.0
     @Published var progressionOptions: [ProgOption] = []
     @Published var selectedProgID: UUID?
+    // Setup (first run, and the Setup button)
+    @Published var showSetup = false
+    @Published var setupStep = 0
+    @Published var setupStatus = SetupStatus()
+    @Published var hostBase = ""
+    @Published var hostKey = ""
+    @Published var hostMessage = ""
+    @Published var hostOK = false
+    @Published var testingHost = false
+    @Published var claudeMessage = ""
+    @Published var claudeOK = false
+    @Published var downloadProgress: [String: Double] = [:]      // repo -> 0...1 while downloading
+    @Published var downloadMessage: [String: String] = [:]
     // Step 3 (extend): the new bars carry on the progression chosen in step 1 unless the user modifies it.
     @Published var modifyExpandChords = false
     @Published var expandChordPrompt = ""
@@ -452,6 +465,7 @@ final class ViewModel: ObservableObject {
 
     func start() {
         backend.onEvent = { [weak self] ev in self?.handle(ev) }
+        Backend.extraEnvironment = { ViewModel.hostEnvironment() }
         launchBackend()
         watchdog = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             DispatchQueue.main.async {
@@ -504,6 +518,7 @@ final class ViewModel: ObservableObject {
             backendDown = false
             send(["cmd": "session_list"])
             status = "Ready. Describe a motif and press Generate motifs."
+            showSetupIfFirstRun()
         case .voices(let items):
             if !items.isEmpty {
                 let added = items.first { item in !voiceChoices.contains { $0.key == item.key } }
@@ -572,6 +587,8 @@ final class ViewModel: ObservableObject {
             }
         case .history(let data, let files):
             restoreHistory(data, files)
+        case .setupStatus, .setupResult, .setupProgress:
+            handleSetup(ev)
         case .progression(let o):
             if o.scope == "extend" {
                 extendChordOptions.append(o)

@@ -74,7 +74,7 @@ def new_session(name=None, prompt=""):
     drop_if_empty(_session)
     name = (name or "").strip() or default_session_name()
     name = name if len(name) <= 60 else name[:57].rstrip() + "..."
-    OUT_DIR.mkdir(exist_ok=True)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = _unique_dir(name)
     path.mkdir()
     _write_meta(path, name=name, created=time.strftime("%Y-%m-%d %H:%M:%S"))

@@ -57,6 +57,10 @@ Melody LLM menu (see below).
 8. **Sheet music.** Per-instrument clefs (grand staff for piano and harp), key signatures, PDF export (A4), MusicXML for
    MuseScore, Dorico, Sibelius and others.
 
+## Giving it to other people
+
+`make dist` builds a self-contained `Composer.app` (own Python and packages, no checkout needed) with a `.dmg` and a `.pkg`; the first launch opens **Setup**, which walks through a model on this Mac, hosted models and Claude, each optional. What is inside, where things are kept, and signing and notarization: `DISTRIBUTING.md`.
+
 ## Choosing the melody LLM
 
 The **Melody LLM** menu offers Qwen 7B and 14B and Mistral Small 24B (3-bit, about 10 GB, heavy on a 16 GB Mac: close other
