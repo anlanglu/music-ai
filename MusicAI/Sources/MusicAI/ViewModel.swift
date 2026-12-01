@@ -155,12 +155,28 @@ final class ViewModel: ObservableObject {
     /// What is sent as the prompt: the chosen moods, then whatever was typed; a plain default when both are empty.
     var effectivePrompt: String {
         let chosen = Self.moodChips.filter { motifMoods.contains($0) }
-        let extra = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let extra = motifDescription
         var parts: [String] = []
         if !chosen.isEmpty { parts.append("Mood and style: \(chosen.joined(separator: ", ")).") }
         if !extra.isEmpty { parts.append(extra) }
         return parts.isEmpty ? "A simple, memorable motif." : parts.joined(separator: " ")
     }
+    /// The motif's "anything else": the words written in step 1 unless changed here. Chords typed in step 1 are not a description.
+    @Published var motifTextOverride = false
+    var followedDescription: String {
+        let words = progPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.looksLikeChords(words) ? "" : words
+    }
+    var motifDescription: String { (motifTextOverride ? prompt : followedDescription).trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// True when every word is a chord name ("Dm7 G7 | Cmaj7"), so the text is a progression and not a description.
+    static func looksLikeChords(_ text: String) -> Bool {
+        let words = text.replacingOccurrences(of: "|", with: " ").split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\n" })
+        guard !words.isEmpty else { return false }
+        let chord = try! NSRegularExpression(pattern: "^(%|[A-Ga-g][#b♯♭]?((maj|min|mi|dim|aug|sus|add|M|m|o|°|ø|Δ|\\+|-|\\d+|#\\d+|b\\d+|\\(|\\)|/[A-Ga-g][#b♯♭]?))*)$")
+        return words.allSatisfy { chord.firstMatch(in: String($0), range: NSRange(location: 0, length: $0.utf16.count)) != nil }
+    }
+
     func surpriseMoods() { moods = Set(Self.moodChips.shuffled().prefix(2)) }
     func surpriseMotifMoods() { motifMoodsOverride = Set(Self.moodChips.shuffled().prefix(2)) }
     @Published var bars = 4.0

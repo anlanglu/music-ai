@@ -175,7 +175,7 @@ extension ViewModel {
     func panelState() -> [String: Any] {
         func singers(_ s: Singers) -> [String: Any] { ["lead": s.lead, "extras": Array(s.extras), "harmonize": s.harmonize] }
         return [
-            "step": step, "progPrompt": progPrompt, "progBars": progBars, "progCount": progCount, "prompt": prompt, "moods": Array(moods), "motifMoods": motifMoodsOverride.map { Array($0) } ?? NSNull(), "bars": bars, "motifProgression": motifProgression,
+            "step": step, "progPrompt": progPrompt, "progBars": progBars, "progCount": progCount, "prompt": prompt, "moods": Array(moods), "motifText": motifTextOverride, "motifMoods": motifMoodsOverride.map { Array($0) } ?? NSNull(), "bars": bars, "motifProgression": motifProgression,
             "motifModes": motifModes, "instrument": instrument.id, "sig": sig, "bpmText": bpmText,
             "key": keyChoice?.tonic ?? -1, "keyMode": keyMode, "resolveEnding": resolveEnding, "phrasing": phrasing,
             "shape": shapeSlider, "pulse": pulseSlider, "strict": strictSlider, "dynamics": dynamicsSlider, "flavor": flavorSlider,
@@ -208,6 +208,7 @@ extension ViewModel {
         if let v = num("progCount") { progCount = v }
         if let v = text("prompt") { prompt = v }
         if let v = p["moods"] as? [String] { moods = Set(v) }
+        motifTextOverride = flag("motifText") ?? (p["progBars"] == nil)       // a session from before step 1 existed had its own text
         motifMoodsOverride = (p["motifMoods"] as? [String]).map { Set($0) }       // absent or null: the motif follows step 1
         if let v = num("bars") { bars = v }
         if let v = text("motifProgression") { motifProgression = v }

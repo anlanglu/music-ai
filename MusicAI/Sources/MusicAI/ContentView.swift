@@ -645,6 +645,31 @@ struct ContentView: View {
         }
     }
 
+    /// The motif's description: the words written in step 1 unless changed here.
+    private var motifDescriptionSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if vm.motifTextOverride {
+                HStack {
+                    Spacer()
+                    Button("Follow step 1") { vm.motifTextOverride = false }.buttonStyle(.link).font(.caption)
+                }
+                describeBox("Anything else? (optional)", text: $vm.prompt, height: 54,
+                            example: "e.g. like a music box, rising slowly then settling")
+            } else {
+                HStack {
+                    Text("Anything else?").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Change") { vm.prompt = vm.followedDescription; vm.motifTextOverride = true }.buttonStyle(.link).font(.caption)
+                }
+                Text(vm.followedDescription.isEmpty ? "Nothing written in step 1" : vm.followedDescription).font(.callout)
+                    .foregroundStyle(vm.followedDescription.isEmpty ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The words from step 1. Change it to describe the melody on its own.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var timeSigPicker: some View {
         Picker("Time signature", selection: $vm.sig) {
             ForEach(ViewModel.timeSigs, id: \.self) { Text($0).tag($0) }
@@ -795,8 +820,7 @@ struct ContentView: View {
             Text("Start small: a motif of one to four bars is the musical idea the rest of the piece grows from. Extend it in step 3.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             motifMoodSection
-            describeBox("Anything else? (optional)", text: $vm.prompt, height: 54,
-                        example: "e.g. like a music box, rising slowly then settling")
+            motifDescriptionSection
             chordsSummary
             barsRow("Bars", $vm.bars, range: 1...4, help: "How long the motif is, in bars (measures), at most 4. At 4/4 and 80 bpm, 4 bars last about 12 seconds.")
 
