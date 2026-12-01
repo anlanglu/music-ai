@@ -2,6 +2,7 @@
 
 Requests (one JSON object per line, "cmd" selects the stage):
   {"cmd":"progressions", "source_midi"?: (a melody: the chords are for its NEXT `bars` bars and continue its own, in its key; "scope":"extend" is echoed on the events), prompt (the request in words: mood chips and what the user wrote), text (what the user typed on its own: chords in it are used as written; default prompt), bars (1..16), sig, bpm, key:[tonic, mode|"auto"], mode, llm, count}  ->  progression{index,path,name,why,progression,key,key_label,tempo,bars:[[{symbol,roman,notes,outside,remark}]]} per option, then progressions_done   (step 1: chords proposed for a mood, key and mode, or the ones typed; each option is a MIDI file of block chords to listen to)
+  {"cmd":"setup_status"} -> setup_status{data:{local,music,remote,claude}, free_gb} | {"cmd":"configure", env:{MTPLX_BASE, MTPLX_KEY}} | {"cmd":"setup_test", item:"remote"|"claude", base?, key?} -> setup_result{item, ok, message, models} | {"cmd":"setup_download", repo} -> setup_progress{item, done, total}..., setup_result   (first-run Setup: what is ready, saving settings for this run, trying a host or the claude tool, downloading a model)
   {"cmd":"melodies", prompt, sliders {shape,pulse,harmony,endings,theme,flavor,strict,dynamics: each 0..10; missing ones take plan.SLIDER_DEFAULTS}, bars, program, sig, bpm, resolve, key:[tonic, mode|"auto"], mode:"auto"|"major"|"minor"|"dorian"|"phrygian"|"lydian"|"mixolydian"|"locrian", complexity, llm, count}
   {"cmd":"expand", "source_midi":..., bars (2..16), engine ("hybrid"|"llm"), count, size, llm, complexity, sliders, direction, resolve, phrasing}
   {"cmd":"expand", ..., "chords": true, "program"}   (the new bars are chords for that instrument, in the plan's harmony, one pattern per option; the melody line is silent in them, ready to be sung to)
@@ -36,6 +37,7 @@ Events:   ready{sliders} | voices{items:[{key,name}]} | lyrics_info{text,ok} | l
           session{name,path,old_path} | sessions{items:[{name,path,created,files}]} | part_candidate{index,path,program,label,channel,added,programs,notes} | parts_done | part_approved{path,notes,programs} | edit_suggestion{bars,reason,targets} | vocal{path,backing} | error{text}      (notes = [[channel,pitch,start,end],...])
 """
 import json
+import threading
 import os
 import sys
 
@@ -61,9 +63,13 @@ from expand import expand_melody  # noqa: E402
 from edit import edit_melody, save_edit  # noqa: E402
 
 
+_send_lock = threading.Lock()
+
+
 def send(**ev):
-    _proto.write(json.dumps(ev) + "\n")
-    _proto.flush()
+    with _send_lock:          # a download reports progress from its own thread
+        _proto.write(json.dumps(ev) + "\n")
+        _proto.flush()
 
 
 def notes_of(path):
@@ -281,6 +287,31 @@ def handle(r):
         open_session(r["path"])
         announce()
         restore(r["path"])
+    elif cmd == "configure":     # settings from the app for this run: {"env": {"MTPLX_BASE": ..., "MTPLX_KEY": ...}}
+        import onboarding
+        onboarding.configure(r.get("env") or {})
+    elif cmd == "setup_status":
+        import onboarding
+        send(type="setup_status", data=onboarding.status(), free_gb=round(onboarding.disk_free_gb(), 1))
+    elif cmd == "setup_test":     # "item": "remote" (base, key) | "claude"
+        import onboarding
+        if r.get("item") == "remote":
+            ok, msg, up = onboarding.probe_remote(r.get("base", ""), r.get("key", ""))
+            send(type="setup_result", item="remote", ok=ok, message=msg, models=up)
+        else:
+            ok, msg = onboarding.claude_check()
+            send(type="setup_result", item="claude", ok=ok, message=msg, models=[])
+    elif cmd == "setup_download":     # "repo": a Hugging Face repo id from setup_status
+        import onboarding
+        repo = r["repo"]
+        known = {m["repo"] for m in onboarding.status()["local"] + onboarding.status()["music"]}
+        if repo not in known:
+            raise RuntimeError(f"{repo} is not one of the models Composer uses.")
+        try:
+            onboarding.download(repo, lambda done, total: send(type="setup_progress", item=repo, done=done, total=total))
+            send(type="setup_result", item=repo, ok=True, message="Downloaded.", models=[])
+        except Exception as e:
+            send(type="setup_result", item=repo, ok=False, message=f"Download failed: {e}", models=[])
     elif cmd == "progressions":
         if current_session() is None and r.get("session_name"):
             new_session(r["session_name"])
