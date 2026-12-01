@@ -147,11 +147,14 @@ final class ViewModel: ObservableObject {
     // Stage 1: melody
     @Published var prompt = ""          // anything else to say, beyond the mood chips (optional)
     @Published var moods: Set<String> = ["gentle", "hopeful"]
+    /// The motif's own mood and style, once the user changes it there. nil: the motif follows the one chosen in step 1.
+    @Published var motifMoodsOverride: Set<String>?
+    var motifMoods: Set<String> { motifMoodsOverride ?? moods }
     static let moodChips = ["gentle", "hopeful", "playful", "joyful", "dreamy", "lullaby", "folk", "dance", "march",
                             "sad", "dark", "mysterious", "dramatic", "epic"]
     /// What is sent as the prompt: the chosen moods, then whatever was typed; a plain default when both are empty.
     var effectivePrompt: String {
-        let chosen = Self.moodChips.filter { moods.contains($0) }
+        let chosen = Self.moodChips.filter { motifMoods.contains($0) }
         let extra = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         var parts: [String] = []
         if !chosen.isEmpty { parts.append("Mood and style: \(chosen.joined(separator: ", ")).") }
@@ -159,6 +162,7 @@ final class ViewModel: ObservableObject {
         return parts.isEmpty ? "A simple, memorable motif." : parts.joined(separator: " ")
     }
     func surpriseMoods() { moods = Set(Self.moodChips.shuffled().prefix(2)) }
+    func surpriseMotifMoods() { motifMoodsOverride = Set(Self.moodChips.shuffled().prefix(2)) }
     @Published var bars = 4.0
 
     // Step 1: the chord progression. The mood chips, key, mode, time signature and LLM are shared with the motif step.

@@ -619,6 +619,32 @@ struct ContentView: View {
         }
     }
 
+    /// The motif's mood and style: the ones chosen in step 1 unless changed here.
+    private var motifMoodSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Mood and style (up to three)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if vm.motifMoodsOverride == nil {
+                    Button("Change") { vm.motifMoodsOverride = vm.moods }.buttonStyle(.link).font(.caption)
+                } else {
+                    Button("Surprise me", action: vm.surpriseMotifMoods).buttonStyle(.link).font(.caption)
+                    Button("Follow step 1") { vm.motifMoodsOverride = nil }.buttonStyle(.link).font(.caption)
+                }
+            }
+            if vm.motifMoodsOverride == nil {
+                let chosen = ViewModel.moodChips.filter { vm.moods.contains($0) }
+                Text(chosen.isEmpty ? "None chosen" : chosen.joined(separator: ", ")).font(.callout)
+                    .foregroundStyle(chosen.isEmpty ? .secondary : .primary)
+                Text("From step 1, like the chords and the key. Change it to give the melody a different feel.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ChipPicker(items: ViewModel.moodChips, selection: Binding(get: { vm.motifMoods }, set: { vm.motifMoodsOverride = $0 }), limit: 3)
+                    .help("The feeling of the melody on its own. Step 1 keeps its own choice for the chords.")
+            }
+        }
+    }
+
     private var timeSigPicker: some View {
         Picker("Time signature", selection: $vm.sig) {
             ForEach(ViewModel.timeSigs, id: \.self) { Text($0).tag($0) }
@@ -768,7 +794,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Start small: a motif of one to four bars is the musical idea the rest of the piece grows from. Extend it in step 3.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            moodPicker
+            motifMoodSection
             describeBox("Anything else? (optional)", text: $vm.prompt, height: 54,
                         example: "e.g. like a music box, rising slowly then settling")
             chordsSummary
