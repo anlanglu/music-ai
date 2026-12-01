@@ -62,7 +62,13 @@ fi
 codesign --verify --deep --strict "$APP" && echo "signature ok"
 
 echo "== packaging"
-hdiutil create -quiet -volname Composer -srcfolder "$APP" -ov -format UDZO "$DIST/Composer.dmg"
+# the disk image: the app, a link to Applications to drag it onto, and the uninstaller
+STAGE="$DIST/dmg"; mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+cp "MusicAI/Uninstall Composer.command" "$STAGE/"; chmod +x "$STAGE/Uninstall Composer.command"
+hdiutil create -quiet -volname Composer -srcfolder "$STAGE" -ov -format UDZO "$DIST/Composer.dmg"
+rm -rf "$STAGE"
 PKG_ARGS=(--component "$APP" --install-location /Applications)
 [ -n "$PKG_IDENTITY" ] && PKG_ARGS+=(--sign "$PKG_IDENTITY")
 pkgbuild "${PKG_ARGS[@]}" "$DIST/Composer.pkg" >/dev/null
