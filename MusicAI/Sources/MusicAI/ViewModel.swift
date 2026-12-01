@@ -167,6 +167,10 @@ final class ViewModel: ObservableObject {
     @Published var progCount = 3.0
     @Published var progressionOptions: [ProgOption] = []
     @Published var selectedProgID: UUID?
+    // Step 3 (extend): the new bars carry on the progression chosen in step 1 unless the user modifies it.
+    @Published var modifyExpandChords = false
+    @Published var expandChordPrompt = ""
+    @Published var extendChordOptions: [ProgOption] = []
     var selectedProgression: ProgOption? { progressionOptions.first { $0.id == selectedProgID } }
     /// What the progression is asked for with: the mood chips and the user's own words.
     var progressionRequest: String {
@@ -549,10 +553,19 @@ final class ViewModel: ObservableObject {
         case .history(let data, let files):
             restoreHistory(data, files)
         case .progression(let o):
-            progressionOptions.append(o)
-            status = "Progression \(o.index) ready"
-        case .progressionsDone:
+            if o.scope == "extend" {
+                extendChordOptions.append(o)
+                status = "Chords \(o.index) ready"
+            } else {
+                progressionOptions.append(o)
+                status = "Progression \(o.index) ready"
+            }
+        case .progressionsDone(let scope):
             busy = false
+            if scope == "extend" {
+                status = "Listen to the options and use the one you like, or edit the chords yourself."
+                break
+            }
             selectedProgID = progressionOptions.count == 1 ? progressionOptions.first?.id : nil
             if let only = selectedProgression { motifProgression = only.progression }
             record("Progression", "\(progressionOptions.count) option\(progressionOptions.count == 1 ? "" : "s")")
@@ -870,6 +883,7 @@ final class ViewModel: ObservableObject {
         guard !busy else { return }
         if selectedID != c.id {
             editing = false
+            extendChordOptions = []
             selectedID = c.id
             partOptions = []
             selectedPartID = nil
@@ -955,7 +969,7 @@ final class ViewModel: ObservableObject {
             "count": Int(expandCount), "size": size, "llm": llm, "complexity": Int(expandComplexity),
             "sliders": expandSliderValues, "direction": effectiveDirection, "resolve": expandResolve, "phrasing": expandPhrasing,
             "lyrics": lyrics, "line_bars": lineBars, "program": expandInstrument.program, "chords": expandInstrument.chords,
-            "progression": expandProgression, "modes": expandModes,
+            "progression": effectiveExpandProgression, "modes": modifyExpandChords ? expandModes : "",
         ].merging(singerFields(expandSingers)) { $1 })
     }
 

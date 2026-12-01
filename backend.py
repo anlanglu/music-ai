@@ -1,7 +1,7 @@
 """JSON-lines backend for the Swift app. Reads one JSON request per stdin line, writes events to stdout.
 
 Requests (one JSON object per line, "cmd" selects the stage):
-  {"cmd":"progressions", prompt (the request in words: mood chips and what the user wrote), text (what the user typed on its own: chords in it are used as written; default prompt), bars (1..16), sig, bpm, key:[tonic, mode|"auto"], mode, llm, count}  ->  progression{index,path,name,why,progression,key,key_label,tempo,bars:[[{symbol,roman,notes,outside,remark}]]} per option, then progressions_done   (step 1: chords proposed for a mood, key and mode, or the ones typed; each option is a MIDI file of block chords to listen to)
+  {"cmd":"progressions", "source_midi"?: (a melody: the chords are for its NEXT `bars` bars and continue its own, in its key; "scope":"extend" is echoed on the events), prompt (the request in words: mood chips and what the user wrote), text (what the user typed on its own: chords in it are used as written; default prompt), bars (1..16), sig, bpm, key:[tonic, mode|"auto"], mode, llm, count}  ->  progression{index,path,name,why,progression,key,key_label,tempo,bars:[[{symbol,roman,notes,outside,remark}]]} per option, then progressions_done   (step 1: chords proposed for a mood, key and mode, or the ones typed; each option is a MIDI file of block chords to listen to)
   {"cmd":"melodies", prompt, sliders {shape,pulse,harmony,endings,theme,flavor,strict,dynamics: each 0..10; missing ones take plan.SLIDER_DEFAULTS}, bars, program, sig, bpm, resolve, key:[tonic, mode|"auto"], mode:"auto"|"major"|"minor"|"dorian"|"phrygian"|"lydian"|"mixolydian"|"locrian", complexity, llm, count}
   {"cmd":"expand", "source_midi":..., bars (2..16), engine ("hybrid"|"llm"), count, size, llm, complexity, sliders, direction, resolve, phrasing}
   {"cmd":"expand", ..., "chords": true, "program"}   (the new bars are chords for that instrument, in the plan's harmony, one pattern per option; the melody line is silent in them, ready to be sung to)
@@ -100,7 +100,8 @@ def part_event(info):
 
 def progression_event(info):
     send(type="progression", index=info["index"], path=str(info["path"]), name=info["name"], why=info["why"],
-         progression=info["progression"], key=info["key"], key_label=info["key_label"], tempo=info["tempo"], bars=info["bars"])
+         progression=info["progression"], key=info["key"], key_label=info["key_label"], tempo=info["tempo"], bars=info["bars"],
+         scope=info.get("scope", "motif"))
 
 
 def candidate_event(info):
@@ -173,9 +174,9 @@ def modes_of(r):
     return harmony.parse_modes(text, plan.MODE_ORDER) if text else None
 
 
-def chords_event(path):
-    """The chords of a melody's bars for the app's chord strip: each chord's notes, and the notes that the key's mode doesn't
-    have (the strip shows those bars in another colour). The plan's chords, else the ones the melody's notes suggest."""
+def chord_view(path):
+    """(source path, key, view) for a melody: the plan's chords for each bar, else the ones its notes suggest. `view` is a plan-like
+    dict that plan.bar_chords and plan.chord_fit read."""
     import math
     import text2music as t
     from expand import read_melody
@@ -189,10 +190,24 @@ def chords_event(path):
         chords += plan.infer_chords(notes, key, sig, bars)[len(chords):]
     view = {"key": key, "chords": chords, "harmony": list(base.get("harmony") or [])[:bars] or None,
             "modes": (list(base.get("modes") or []) + [""] * bars)[:bars]}
+    return src, key, view, bool(base.get("harmony"))
+
+
+def chord_symbols(path):
+    """(key, [[chord symbol, ...] per bar]) of a melody: what a progression for its next bars has to continue."""
+    _src, key, view, _written = chord_view(path)
+    return key, [[c.symbol for c in bar] for bar in plan.bar_chords(view)]
+
+
+def chords_event(path):
+    """The chords of a melody's bars for the app's chord strip: each chord's notes, and the notes that the key's mode doesn't
+    have (the strip shows those bars in another colour). The plan's chords, else the ones the melody's notes suggest."""
+    import text2music as t
+    src, key, view, written = chord_view(path)
     out = []
     for bar, miss in zip(plan.bar_chords(view), plan.chord_fit(view)):
         out.append([{"symbol": c.symbol, "notes": c.notes(), "outside": m, "remark": c.remark} for c, m in zip(bar, miss)])
-    send(type="chords", path=str(src), key=t.key_label(key), written=bool(base.get("harmony")), bars=out,
+    send(type="chords", path=str(src), key=t.key_label(key), written=written, bars=out,
          modes=view["modes"], labels=[t.key_label((key[0], m)) for m in plan.bar_modes(view)],
          mode_names=plan.MODE_ORDER)
 
@@ -272,10 +287,15 @@ def handle(r):
             announce()
         begin(r.get("prompt", ""))
         import progression
+        key, before = chosen_key(r), None
+        if r.get("source_midi"):        # chords for the next bars of a melody: they continue its own, in its key
+            key, before = chord_symbols(r["source_midi"])
+        scope = r.get("scope", "motif")
         progression.propose(r.get("prompt", ""), max(1, min(int(r.get("bars", 4)), 16)), r.get("sig", "4/4"), r.get("llm", "7B"),
-                            max(1, min(int(r.get("count", 3)), 6)), key=chosen_key(r), mode=chosen_mode(r),
-                            bpm=max(40, min(int(r.get("bpm", 80)), 220)), log=log, on_option=progression_event, text=r.get("text"))
-        send(type="progressions_done")
+                            max(1, min(int(r.get("count", 3)), 6)), key=key, mode=chosen_mode(r),
+                            bpm=max(40, min(int(r.get("bpm", 80)), 220)), log=log, on_option=progression_event, text=r.get("text"),
+                            before=before, scope=scope)
+        send(type="progressions_done", scope=scope)
     elif cmd == "melodies":
         if current_session() is None and r.get("session_name"):
             new_session(r["session_name"])

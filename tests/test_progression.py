@@ -86,3 +86,29 @@ def test_typed_chords_win_over_mood_words_sent_with_them(out_dir, monkeypatch):
     monkeypatch.setattr(pg, "ask", lambda *a: pytest.fail("the model must not be asked"))
     out = pg.propose("Mood and style: calm. Am F C G", 4, "4/4", "7B", 3, text="Am F C G", log=lambda s: None)
     assert [o["progression"] for o in out] == ["Am | F | C | G"]
+
+
+def test_a_continuation_is_asked_for_after_the_chords_so_far_and_heard_after_them(out_dir, monkeypatch):
+    seen = []
+
+    def ask(llm, msgs, n):
+        seen.append(msgs[-1]["content"])
+        return '{"options": [{"name": "Bridge", "progression": "Fm | Bb | Eb | G7", "why": "leaves the key and comes home"}]}'
+    monkeypatch.setattr(pg, "ask", ask)
+    before = [["Cm"], ["Ab"], ["Eb"], ["Bb"]]
+    out = pg.propose("a bridge", 4, "4/4", "7B", 1, key=(0, "minor"), before=before, scope="extend", log=lambda s: None)
+    assert "Cm | Ab | Eb | Bb" in seen[0] and "NEXT" in seen[0]
+    assert out[0]["progression"] == "Fm | Bb | Eb | G7" and out[0]["scope"] == "extend"      # only the new bars are the option
+    import mido
+    assert round(mido.MidiFile(str(out[0]["path"])).length, 1) == round(8 * 4 * 60 / 80, 1)    # but the file plays all eight bars
+
+
+def test_the_app_asks_for_chords_for_the_next_bars_of_a_melody(backend):
+    backend.send(cmd="melodies", prompt="a bright tune", bars=4, program=73, sig="4/4", complexity=3, count=1,
+                 bpm=100, key=[7, "major"], phrasing=1, seed=11, progression="G | C | D | G")
+    src = [e for e in backend.until({"melodies_done", "error"}) if e["type"] == "candidate"][0]
+    backend.send(cmd="progressions", source_midi=src["path"], scope="extend", prompt="a bridge", bars=4, sig="4/4", count=2)
+    ev = backend.until({"progressions_done", "error"})
+    assert ev[-1]["type"] == "progressions_done" and ev[-1]["scope"] == "extend", ev[-1]
+    options = [e for e in ev if e["type"] == "progression"]
+    assert options and all(o["scope"] == "extend" and o["key"] == [7, "major"] for o in options)

@@ -67,4 +67,64 @@ extension ViewModel {
                           tonic: j["tonic"] as? Int ?? 0, keyMode: j["keyMode"] as? String ?? "major",
                           keyLabel: j["keyLabel"] as? String ?? "", bars: bars)
     }
+
+    // MARK: Step 3: the chords of the bars being added
+
+    /// The progression from step 1 carried on from where the melody ends: the chords for the bars about to be added. Empty when no
+    /// progression was chosen (then the app picks chords as before).
+    var continuedChords: String {
+        let start = chordBars.isEmpty ? Int(bars) : chordBars.count
+        return Self.continuation(of: motifProgression, from: start, count: Int(expandBars))
+    }
+
+    /// The chords sent with Expand: the ones the user wrote or chose when modifying, else the original progression carried on.
+    var effectiveExpandProgression: String {
+        modifyExpandChords ? expandProgression.trimmingCharacters(in: .whitespacesAndNewlines) : continuedChords
+    }
+
+    func startModifyingChords() {
+        modifyExpandChords = true
+        if expandProgression.trimmingCharacters(in: .whitespaces).isEmpty { expandProgression = continuedChords }
+    }
+
+    func useOriginalChords() {
+        modifyExpandChords = false
+        expandProgression = ""
+        expandModes = ""
+        extendChordOptions = []
+    }
+
+    /// Ask the language model for the next bars' chords, continuing the ones the melody has. Typed chords are used as written.
+    func proposeExtendChords() {
+        guard ready, !busy, let c = selected else { return }
+        stop()
+        extendChordOptions = []
+        busy = true
+        let typed = expandChordPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        status = "Proposing chords for the next \(Int(expandBars)) bars…"
+        send(["cmd": "progressions", "source_midi": c.url.path, "scope": "extend", "prompt": typed, "text": typed,
+              "bars": Int(expandBars), "sig": c.sig, "bpm": c.tempo, "mode": "auto", "llm": llm, "count": 3,
+              "session_name": sessionName])
+    }
+
+    func useExtendChords(_ o: ProgOption) {
+        expandProgression = o.progression
+        status = "The new bars will follow “\(o.name)”: \(o.progression)"
+    }
+
+    /// 'Dm7 G7 | Cmaj7' read as bars, then `count` bars from bar `start` on, repeating from the top when the progression runs out.
+    static func continuation(of text: String, from start: Int, count: Int) -> String {
+        let groups = text.contains("|") ? text.split(separator: "|").map(String.init) : text.replacingOccurrences(of: ",", with: " ").split(separator: " ").map(String.init)
+        var bars: [String] = [], previous = ""
+        for g in groups {
+            let chords = g.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init).map { w -> String in
+                if w == "%" { return previous }
+                previous = w
+                return w
+            }
+            if !chords.isEmpty { bars.append(chords.joined(separator: " ")) }
+        }
+        guard !bars.isEmpty, count > 0 else { return "" }
+        return (0..<count).map { bars[(start + $0) % bars.count] }.joined(separator: " | ")
+    }
 }

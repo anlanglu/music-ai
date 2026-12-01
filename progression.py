@@ -114,10 +114,11 @@ def option_for(index, name, why, bars, key, sig):
                        "remark": harmony.parse(s).remark} for s in b] for b in bars], "sig": sig}
 
 
-def propose(prompt, bars, sig, llm, count, key=None, mode=None, bpm=80, log=print, on_option=None, text=None):
+def propose(prompt, bars, sig, llm, count, key=None, mode=None, bpm=80, log=print, on_option=None, text=None, before=None, scope="motif"):
     """Progression options for a request: the text itself when it is a progression, else what the model proposes.
     `text` is what the user typed on its own (the mood chips are only in `prompt`); chords are looked for in it.
-    `key` is (tonic, mode) when the user fixed it; `mode` alone fixes the mode and leaves the model the tonic.
+    `before` is the chords the piece already has ([[chord, ...] per bar]): then these are the chords for the bars after them, and the
+    audition plays both. `key` is (tonic, mode) when the user fixed it; `mode` alone fixes the mode and leaves the model the tonic.
     Each option is written to the session as block chords, and `on_option(info)` is told with {"path", ...}."""
     import sessions
     folder = sessions.ensure_session(prompt)
@@ -133,6 +134,9 @@ def propose(prompt, bars, sig, llm, count, key=None, mode=None, bpm=80, log=prin
                       f"Choose a {mode} key that suits the mood." if mode else "Choose the key and mode that suit the mood.")
         user = (f"Request: {prompt.strip() or 'a pleasant, usable progression'}\n{scale_line}\n"
                 f"Time signature {sig}. Each progression has exactly {bars} bars. Give {count} different options.")
+        if before:
+            user += (f"\nThe piece already has these {len(before)} bars of chords: {as_text(before)}.\nWrite the {bars} bars that come NEXT: "
+                     f"continue them, so the new bars follow on from the last chord and belong to the same piece. Reply with the new bars only.")
         seen = set()
         for attempt in range(2):
             raw = ask(llm, [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], 900 + 250 * count)
@@ -163,9 +167,10 @@ def propose(prompt, bars, sig, llm, count, key=None, mode=None, bpm=80, log=prin
     out = []
     for i, (name, why, shaped, k) in enumerate(found, 1):
         info = option_for(i, name, why, shaped, k, sig)
-        path = folder / f"{stamp}-prog-opt{i}.mid"
-        midifiles.write_melody_midi(path, bpm, voicings(shaped, bar_beats(sig)), 0, sig, total_beats=len(shaped) * bar_beats(sig), dynamics=False)
-        info["path"], info["tempo"] = path, bpm
+        path = folder / f"{stamp}-prog{'ext' if before else ''}-opt{i}.mid"
+        heard = (before or []) + shaped      # a continuation is auditioned after the chords it continues
+        midifiles.write_melody_midi(path, bpm, voicings(heard, bar_beats(sig)), 0, sig, total_beats=len(heard) * bar_beats(sig), dynamics=False)
+        info["path"], info["tempo"], info["scope"] = path, bpm, scope
         log(f"      option {i}: {info['progression']}  ({info['key_label']})")
         if on_option:
             on_option(info)

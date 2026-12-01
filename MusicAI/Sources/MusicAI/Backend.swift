@@ -84,6 +84,7 @@ struct ProgOption: Identifiable {
     let keyMode: String
     let keyLabel: String
     let bars: [[ProgChord]]
+    var scope = "motif"             // "extend": chords for the next bars of a melody, not a step-1 progression
 }
 
 enum BackendEvent {
@@ -92,7 +93,7 @@ enum BackendEvent {
     case candidate(Candidate)
     case melodiesDone
     case progression(ProgOption)
-    case progressionsDone
+    case progressionsDone(scope: String)
     case history(data: [String: Any], files: [String: [String: Any]])   // a saved session's steps, and the facts about each file
     case done(melody: URL, full: URL?, notes: [Note], programs: [Int], layers: [Layer])
     case partCandidate(PartCandidate)
@@ -243,7 +244,7 @@ final class Backend {
                           name: j["name"] as? String ?? "", why: j["why"] as? String ?? "",
                           progression: j["progression"] as? String ?? "", tonic: (key.first as? NSNumber)?.intValue ?? 0,
                           keyMode: key.count > 1 ? key[1] as? String ?? "major" : "major", keyLabel: j["key_label"] as? String ?? "",
-                          bars: bars)
+                          bars: bars, scope: j["scope"] as? String ?? "motif")
     }
 
     static func layers(_ raw: Any?) -> [Layer] {
@@ -284,7 +285,7 @@ final class Backend {
         case "log": return .log(obj["text"] as? String ?? "")
         case "error": return .error(obj["text"] as? String ?? "Unknown error")
         case "melodies_done": return .melodiesDone
-        case "progressions_done": return .progressionsDone
+        case "progressions_done": return .progressionsDone(scope: obj["scope"] as? String ?? "motif")
         case "progression": return .progression(Backend.progOption(obj))
         case "history": return .history(data: obj["data"] as? [String: Any] ?? [:], files: obj["files"] as? [String: [String: Any]] ?? [:])
         case "parts_done": return .partsDone

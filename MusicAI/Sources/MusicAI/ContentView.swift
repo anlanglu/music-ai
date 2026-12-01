@@ -848,6 +848,61 @@ struct ContentView: View {
         }
     }
 
+    /// The chords the new bars follow: the progression from step 1 carried on, with a button to change it (by hand or by asking).
+    private var expandChordsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Chords for the new bars").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if vm.modifyExpandChords {
+                    Button("Back to the original", action: vm.useOriginalChords).buttonStyle(.link).font(.caption)
+                } else {
+                    Button("Modify chords", action: vm.startModifyingChords).buttonStyle(.link).font(.caption)
+                }
+            }
+            if !vm.modifyExpandChords {
+                Text(vm.continuedChords.isEmpty ? "None chosen: the app picks chords that fit the key." : vm.continuedChords)
+                    .font(vm.continuedChords.isEmpty ? .callout : .system(.callout, design: .monospaced))
+                    .foregroundStyle(vm.continuedChords.isEmpty ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(vm.continuedChords.isEmpty ? "Choose a progression in step 1, or modify the chords here."
+                                                : "The progression from step 1, carried on from where the melody ends.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                describeBox("Ask for chords (optional)", text: $vm.expandChordPrompt, height: 54,
+                            example: "e.g. a bridge that leaves the key, then comes home — or type chords")
+                Button(action: vm.proposeExtendChords) {
+                    HStack {
+                        if vm.busy && vm.extendChordOptions.isEmpty { ProgressView().controlSize(.small) }
+                        Text(vm.extendChordOptions.isEmpty ? "Propose chords for the new bars" : "Propose again").frame(maxWidth: .infinity)
+                    }
+                }
+                .disabled(!vm.ready || vm.busy || vm.selected == nil)
+                .help("The language model continues the chords the melody has. Chords you type in the box are used as written.")
+                ForEach(vm.extendChordOptions) { extendChordCard($0) }
+                progressionBox($vm.expandProgression, modes: $vm.expandModes, title: "Chords for the new bars")
+            }
+        }
+    }
+
+    private func extendChordCard(_ o: ProgOption) -> some View {
+        let used = vm.expandProgression.trimmingCharacters(in: .whitespaces) == o.progression
+        let isPlaying = vm.playingURL == o.url
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("\(o.index) · \(o.name)").font(.subheadline.bold()).lineLimit(1)
+            Text(o.progression).font(.system(.caption, design: .monospaced)).fixedSize(horizontal: false, vertical: true)
+            if !o.why.isEmpty { Text(o.why).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Button(isPlaying ? "Stop" : "Hear after the melody's chords") { isPlaying ? vm.stop() : vm.play(o.url, from: 0) }.controlSize(.small)
+                Spacer()
+                if used { Label("In use", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.tint) }
+                else { Button("Use") { vm.useExtendChords(o) }.controlSize(.small) }
+            }
+        }
+        .padding(8)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(used ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: used ? 2 : 1))
+    }
+
     private var expandControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Pick a motif or melody above, then grow it. The new options replace the list with the first one selected, so you can press Expand again to keep going, or pick another option first. Undo steps back.")
@@ -864,7 +919,7 @@ struct ContentView: View {
             describeBox("Anything else? (optional)", text: $vm.expandDirection, height: 54,
                         example: "e.g. build to a climax, then calm down")
                 .help("Free text for this expansion. The language model reads it as an instruction; the Anticipation model turns it into how busy, how high or low and how adventurous the new bars are.")
-            progressionBox($vm.expandProgression, modes: $vm.expandModes)
+            expandChordsSection
             barsRow("Bars to add", $vm.expandBars, help: "How many bars to add on the end of the chosen melody.")
             Picker("Instrument", selection: $vm.expandInstrument) {
                 ForEach(Instrument.extend) { Text($0.name).tag($0) }

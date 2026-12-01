@@ -233,7 +233,7 @@ extension ViewModel {
         if let v = p["expandMoves"] as? [String] { expandMoves = Set(v) }
         if let v = num("expandInstrument"), let i = (Instrument.all + Instrument.extend).first(where: { $0.id == Int(v) }) { expandInstrument = i }
         if let v = singers("expandSingers") { expandSingers = v }
-        if let v = text("expandProgression") { expandProgression = v }
+        if let v = text("expandProgression") { expandProgression = v; modifyExpandChords = !v.isEmpty }
         if let v = text("expandModes") { expandModes = v }
         if let v = num("expandShape") { expandShape = v }
         if let v = num("expandTheme") { expandTheme = v }
