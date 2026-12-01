@@ -42,7 +42,33 @@ The first launch opens **Setup**, which walks through three optional ways to get
 | Settings | the app's defaults (`local.musicai.texttomusic`) |
 | Backend log | `~/Library/Logs/Composer/backend.log` |
 
-To remove everything: delete the app and those folders.
+## Uninstalling
+
+Quit Composer first. The first step is all you need to stop using it; the rest gives the space back and removes every trace.
+
+```bash
+# 1. the app (also removes the Logic Pro plugin that lives inside it)
+rm -rf /Applications/Composer.app
+
+# 2. downloaded models, added voices, singing models (can be several GB)
+rm -rf ~/Library/Application\ Support/Composer
+
+# 3. settings, the saved hosted-model key, and the log
+defaults delete local.musicai.texttomusic
+security delete-generic-password -s Composer       # the hosted-model key; "item not found" means none was saved
+rm -rf ~/Library/Logs/Composer
+
+# 4. the installer's receipt, only if it was installed from the .pkg
+sudo pkgutil --forget local.musicai.texttomusic
+```
+
+Your sessions are **not** deleted by any of this: they are your music, in `~/Music/Composer/`. Delete that folder as well only if
+you are sure you will not want them (a session is a folder of MIDI files, so anything you dragged into Logic is safe either way).
+
+In Logic Pro, a track that used the Composer MIDI plugin shows it as missing afterwards; remove it from the channel strip. The
+plugin list refreshes by itself, or choose Settings → Plug-in Manager → Reset & Rescan Selection.
+
+Dragging `Composer.app` to the Trash does steps 1 only: Composer's other files stay until you remove them as above.
 
 ## Signing: what the other person sees
 
